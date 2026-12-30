@@ -1,0 +1,18 @@
+# Inpainter Studio (https://inpainter.vercel.app)
+
+> Free, 100% browser-local image inpainting and creator canvas studio for gamers, streamers, and Roblox designers. Zero server uploads, zero accounts, zero paywalls.
+
+## Tool Surfaces
+
+- [Free Online Image Inpainter](https://inpainter.vercel.app/): Client-side Telea fast-marching inpainting engine running in a Web Worker with mask brush, eraser, undo/redo, zoom/pan, and split comparison slider.
+- [Kick Emote Resizer](https://inpainter.vercel.app/kick-emote-resizer): 500x500 static PNG and animated GIF resizer under 1 MB with auto-trim transparency and live Kick dark-mode chat simulation.
+- [Twitch Emote Resizer](https://inpainter.vercel.app/twitch-emote-resizer): Multi-size emote (112/56/28) and sub-badge (72/36/18) packager with Lanczos3 and pixel-art scaling, fringe detector, light/dark Twitch chat preview, and ZIP export.
+- [Discord Emoji Resizer](https://inpainter.vercel.app/discord-emoji-resizer): 128x128 emoji compressor enforcing the 256 KB limit plus 320x320 sticker mode (512 KB limit), GIF FPS and color-palette sliders, and Dark/Ash/Onyx preview.
+- [Discord Banner Resizer](https://inpainter.vercel.app/discord-banner-resizer): Safe-zone cropper for server banners (960x540), Nitro profile banners (600x240), and invite backgrounds (1920x1080) with live avatar and header overlap overlays.
+- [Roblox Shirt Template Editor](https://inpainter.vercel.app/roblox-shirt-template-editor): Official 585x559 transparent PNG UV canvas for classic shirts and pants with locked dead-space clipping and an interactive 3D R6 blocky avatar preview.
+
+## Information
+
+- [About](https://inpainter.vercel.app/about)
+- [Privacy Policy](https://inpainter.vercel.app/privacy)
+- [Terms of Use](https://inpainter.vercel.app/terms)
