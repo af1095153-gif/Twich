@@ -36,6 +36,9 @@ export const metadata: Metadata = {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
     apple: [{ url: "/icon.svg", type: "image/svg+xml" }],
   },
+  verification: {
+    google: "HSByG_UFa-tIkTg4Ccfl6dESrWHicd1IHxgJQVchHoc",
+  },
 };
 
 export default function RootLayout({

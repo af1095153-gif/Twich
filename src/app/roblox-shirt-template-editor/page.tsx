@@ -3,11 +3,14 @@ import { buildPageMetadata } from "@/lib/seo-meta";
 import {
   buildBreadcrumbSchema,
   buildFaqSchema,
+  buildHowToSchema,
   buildWebAppSchema,
   type FaqItem,
+  type HowToStep,
 } from "@/lib/json-ld";
 import { JsonLdScript } from "@/components/JsonLdScript";
 import { RobloxShirtStudio } from "@/components/tools/RobloxShirtStudio";
+import { RelatedTools } from "@/components/RelatedTools";
 import { ROBLOX_UV_RECTS } from "@/lib/roblox-uv";
 
 const TITLE = "Roblox Shirt Template Editor — 585x559 PNG & 3D Preview";
@@ -20,31 +23,69 @@ export const metadata = buildPageMetadata({
   path: "/roblox-shirt-template-editor",
 });
 
+const STEPS: HowToStep[] = [
+  {
+    name: "Choose Classic Shirt or Classic Pants (585×559)",
+    text: "Toggle between Classic Shirt and Classic Pants in the top-right bar. Both garments share the exact 585×559 UV sheet with 18 mapped rectangles and transparent dead space.",
+  },
+  {
+    name: "Pick a starter outfit preset or fill body panels",
+    text: "Start instantly from Hoodie, Varsity, Jersey, Camo, Flannel, or Blank in the Design tab, then recolor All, Torso/Hips, or Sleeves/Legs using solid hues, stripes, gradients, or camo.",
+  },
+  {
+    name: "Add draggable logos, decals, or custom team text",
+    text: "Click Add Logo / Decal (or open the Layers tab for text), then switch to Move/Resize to drag layers smoothly, pull corner handles to resize, and spin the blue top knob to rotate.",
+  },
+  {
+    name: "Shape necklines, sleeves, and inspect in 3D",
+    text: "Open Cutouts to carve transparent Short Sleeve, Tank, Crew Neck, or V-Neck openings, toggle Fabric Fold Shading, and spin the 3D R6 mannequin 360° across skin tones to check seams.",
+  },
+  {
+    name: "Export clean 585×559 PNG and upload to Creator Hub",
+    text: "Confirm the Pre-Flight Check reads 585×559 OK and 0 Dead Space Pixels, click Download Transparent 585×559 PNG (guides auto-excluded), and upload under Avatar Items → Classics.",
+  },
+];
+
 const FAQS: FaqItem[] = [
   {
     question: "What size is the official Roblox classic shirt template transparent PNG?",
     answer:
-      "Both classic shirts and classic pants require an exact 585×559 pixel PNG file with transparent dead space outside the 18 UV panels. Even a single-pixel mismatch such as 586×559 triggers Roblox's 'Template dimensions invalid' rejection during upload.",
+      "Both classic shirts and classic pants require an exact 585×559 pixel PNG with transparent dead space outside the 18 UV islands. Even a single-pixel mismatch such as 586×559 causes Roblox's 'Did you use the template?' or 'Template dimensions invalid' rejection during upload.",
   },
   {
-    question: "Why is the Right Arm located on the left side of the 585×559 UV sheet?",
+    question: "Why does the Right Arm sit on the left half of the 585×559 template?",
     answer:
-      "Roblox unwraps classic clothing as if the blocky avatar is standing facing toward you. Therefore your character's right arm (or right leg for pants) lands on the left half of the flat template, while the left arm sits on the right half.",
+      "Roblox unwraps classic clothing as if the blocky avatar is standing facing toward you. That places the character's right arm (or right leg for pants) on the left side of the flat UV sheet, and the left arm on the right side.",
   },
   {
-    question: "How do I make transparent short sleeves or a tank top on Roblox?",
+    question: "How do I make transparent short sleeves, tank tops, or V-necks on Roblox?",
     answer:
-      "Erase the lower portion of the four 64×128 arm panels (and hand caps) inside this canvas so those pixels export completely transparent. Roblox automatically renders your avatar's base skin tone wherever clothing alpha equals zero.",
+      "Open the Cutouts tab above and click Short Sleeve, Tank, Crew Neck, or V-Neck. Those tools clear garment pixels completely to alpha zero so Roblox automatically renders your avatar's base skin tone (or underlying pants) smoothly beneath.",
   },
   {
-    question: "Does this 585×559 template also work on R15 blocky Roblox avatars?",
+    question: "Do exported PNG files accidentally include the UV guide lines or labels?",
     answer:
-      "Yes. R6 and R15 blocky characters share the identical 585×559 UV map. On R15 rigs, the long sleeve rectangle splits internally across upper arm, lower arm, and hand joints, so inspect wrist cuffs carefully in 3D before finalizing.",
+      "No. Guide lines, face labels, and selection handles live strictly on the display layer canvas. The Download Transparent 585×559 PNG button exports solely the clipped composite texture canvas—zero guide marks ever leak onto your Roblox character.",
   },
   {
-    question: "What is the difference between a Classic Shirt and a Classic T-Shirt?",
+    question: "What is the difference between a Classic Shirt, Classic Pants, and a Classic T-Shirt?",
     answer:
-      "A Classic Shirt wraps around the full torso, shoulders, waist, and both arms using this 585×559 multi-panel UV PNG. A Classic T-Shirt is a square 512×512 decal slapped strictly across the front chest face only.",
+      "Classic Shirts wrap the torso and both arms, while Classic Pants wrap the waist/hips and both legs—both use the 585×559 UV map. A Classic T-Shirt is a single square image (commonly 512×512 PNG) slapped purely over the front chest panel.",
+  },
+  {
+    question: "Does this 585×559 template work on both R6 and R15 blocky avatars?",
+    answer:
+      "Yes. Classic shirts and pants share the identical 585×559 template across both R6 and R15 blocky rigs. On R15 avatars, each long sleeve rectangle divides across upper arm, lower arm, and hand joints, so inspect wrist cuffs and mid-torso stripes on the 3D mannequin first.",
+  },
+  {
+    question: "Why does Roblox reject my shirt upload after I pay the Robux fee?",
+    answer:
+      "Moderation flags real-world brand trademarks, copyrighted anime/movie characters, QR codes, personal contact details, or inappropriate artwork—and upload fees are non-refundable. Always design original text, stripes, and badges and test seams in 3D before submitting.",
+  },
+  {
+    question: "How much does uploading classic clothing cost on Roblox Creator Hub?",
+    answer:
+      "Roblox adjusts classic clothing submission fees periodically (historically 10 Robux and listed at higher rates such as 80 Robux on recent 2026 Creator Hub guides). Always confirm the exact fee shown inside create.roblox.com before clicking Upload, and preview free right here first.",
   },
 ];
 
@@ -58,11 +99,22 @@ export default function RobloxShirtPage() {
           description: DESCRIPTION,
           featureList: [
             "Official 585x559 Classic Shirt and Pants UV canvas",
-            "Locked transparent dead-space clipping guard",
-            "Symmetry limb mirroring and chest decal stamping",
-            "Interactive 3D blocky R6 mannequin preview via lazy Three.js",
-            "Pre-flight Roblox Creator Hub upload validator",
+            "Ready-made Hoodie, Varsity, Jersey, Camo, and Flannel presets",
+            "Draggable, resizable, rotatable Logo Decal and Text layers",
+            "Crew/V-Neck and Short/Tank transparent cutouts plus fabric fold shading",
+            "60fps 3D R6 mannequin preview via lazy-loaded Three.js",
+            "Locked dead-space clipping and Creator Hub upload validator",
           ],
+        })}
+      />
+      <JsonLdScript
+        data={buildHowToSchema({
+          name: "How to Make a Transparent 585×559 Roblox Shirt & Check It in 3D",
+          description:
+            "Design classic Roblox shirts and pants with presets, draggable decals, text layers, cutouts, and a live 3D R6 avatar before uploading.",
+          path: "/roblox-shirt-template-editor",
+          steps: STEPS,
+          totalTime: "PT5M",
         })}
       />
       <JsonLdScript
@@ -84,83 +136,133 @@ export default function RobloxShirtPage() {
           Roblox Classic Shirt &amp; Pants 585×559 UV Studio
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#c4b1b9]">
-          Paint directly inside the 18 official Roblox UV panels with dead space locked strictly
-          transparent. Spin the 3D R6 mannequin beside the canvas to verify sleeve stripes, chest
-          logos, and seams before paying the Roblox upload fee.
+          Design classic Roblox clothes with starter outfits, part patterns, draggable logo decals,
+          text layers, neck/sleeve cutouts, and a 60fps 3D R6 mannequin preview. Exports an exact
+          585×559 transparent PNG with guides excluded automatically.
         </p>
       </div>
 
       <RobloxShirtStudio />
 
-      <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12">
-        <div className="space-y-8 lg:col-span-7">
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Exact 585×559 Pixel UV Panel Coordinates
-            </h2>
-            <p className="mt-2 text-xs text-[#b4a3ab]">
-              Every face below is clipped strictly to exact pixel boundaries inside our exporter so
-              zero stray ink contaminates the transparent gutters.
-            </p>
-            <div className="mt-3 max-h-[340px] overflow-y-auto rounded-lg border border-[#36222a]">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-[#1a1317] text-[#fda4af]">
-                  <tr>
-                    <th className="px-4 py-2 font-semibold">Shirt / Pants Panel</th>
-                    <th className="px-4 py-2 font-semibold">Top-Left (x, y)</th>
-                    <th className="px-4 py-2 font-semibold">Size (w × h)</th>
+      <div className="mt-14 space-y-12">
+        {/* Spec & UV Layout Table */}
+        <section>
+          <h2 className="text-xl font-semibold text-white">
+            Roblox Classic Shirt &amp; Pants 585×559 UV Coordinates Cheat Sheet
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-[#b4a3ab]">
+            The official Classic Clothing canvas measures exactly <span className="font-mono text-white">585×559 px</span> (45:43 ratio).
+            Every rectangle below maps onto one face of the avatar&apos;s torso or limbs; dead-space
+            gutters between rectangles stay locked transparent.
+          </p>
+          <div className="mt-4 max-h-[360px] overflow-y-auto rounded-lg border border-[#36222a]">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-[#1a1317] text-[#fda4af]">
+                <tr>
+                  <th className="px-4 py-2 font-semibold">Shirt / Pants UV Face</th>
+                  <th className="px-4 py-2 font-semibold">Top-Left (x, y)</th>
+                  <th className="px-4 py-2 font-semibold">Panel Size</th>
+                  <th className="px-4 py-2 font-semibold">Body Mapping</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#281b21] bg-[#110d10] text-[#e2d4da]">
+                {ROBLOX_UV_RECTS.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-1.5 font-medium text-white">
+                      {r.shirtLabel} / {r.pantsLabel}
+                    </td>
+                    <td className="px-4 py-1.5 font-mono">
+                      ({r.x}, {r.y})
+                    </td>
+                    <td className="px-4 py-1.5 font-mono">
+                      {r.w}×{r.h} px
+                    </td>
+                    <td className="px-4 py-1.5 text-[#b4a3ab]">
+                      {r.group === "torso" ? "Core body" : r.group === "rightLimb" ? "Avatar right side (left on sheet)" : "Avatar left side (right on sheet)"}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[#281b21] bg-[#110d10] text-[#e2d4da]">
-                  {ROBLOX_UV_RECTS.map((r) => (
-                    <tr key={r.id}>
-                      <td className="px-4 py-1.5 font-medium text-white">
-                        {r.shirtLabel} / {r.pantsLabel}
-                      </td>
-                      <td className="px-4 py-1.5 font-mono">
-                        ({r.x}, {r.y})
-                      </td>
-                      <td className="px-4 py-1.5 font-mono">
-                        {r.w}×{r.h} px
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Submitting Classic Clothing on Roblox Creator Hub
-            </h2>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#c4b1b9]">
-              <li>Confirm the Pre-Flight Check displays <strong className="text-emerald-300">585×559 OK</strong> and <strong className="text-emerald-300">0 Dead Space Pixels</strong>, then save your transparent PNG.</li>
-              <li>Sign in at <strong className="text-white">create.roblox.com → Creations → Avatar Items</strong>.</li>
-              <li>Choose <strong className="text-white">Classic Shirts</strong> or <strong className="text-white">Classic Pants</strong> and attach your exported file.</li>
-              <li>Write a compliant item title free of copyrighted brand names, pay the current Robux upload fee shown in Roblox Studio/Creator Hub, and wait briefly for moderation approval.</li>
-            </ol>
-          </section>
-        </div>
-
-        <aside className="space-y-4 lg:col-span-5">
-          <h2 className="text-xl font-semibold text-white">Roblox Clothing FAQs</h2>
-          <div className="space-y-3">
-            {FAQS.map((faq) => (
-              <details
-                key={faq.question}
-                className="group rounded-lg border border-[#36222a] bg-[#140f12] p-4"
-              >
-                <summary className="cursor-pointer list-none text-sm font-medium text-white flex justify-between gap-3">
-                  <span>{faq.question}</span>
-                  <span className="text-[#f43f5e] group-open:rotate-45 transition-transform">+</span>
-                </summary>
-                <p className="mt-2.5 text-xs leading-relaxed text-[#c4b1b9]">{faq.answer}</p>
-              </details>
-            ))}
+                ))}
+              </tbody>
+            </table>
           </div>
-        </aside>
+        </section>
+
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-8 lg:col-span-7">
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                How to Make &amp; Upload a Roblox Shirt Online (5 Steps)
+              </h2>
+              <ol className="mt-4 space-y-3">
+                {STEPS.map((step, i) => (
+                  <li
+                    key={step.name}
+                    id={`step-${i + 1}`}
+                    className="rounded-lg border border-[#36222a] bg-[#140f12] p-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f43f5e]/20 font-mono text-xs font-bold text-[#fda4af]">
+                        {i + 1}
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{step.name}</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-[#c4b1b9]">{step.text}</p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                Fixing &ldquo;Did You Use the Template?&rdquo; &amp; Seam Errors
+              </h2>
+              <div className="mt-3 space-y-3 text-sm text-[#c4b1b9]">
+                <p>
+                  <strong className="text-white">Exact 585×559 dimension lock:</strong> Exporting
+                  through generic screenshot tools or phone galleries frequently rescales the image
+                  to 584×558 or 1170×1118. Roblox rejects anything other than 585×559 PNG outright.
+                  Our exporter reads directly from a locked 585×559 RGBA canvas buffer every time.
+                </p>
+                <p>
+                  <strong className="text-white">Wrapping stripes cleanly around shoulders &amp; sleeves:</strong>{" "}
+                  Use Mirror right → left limb when painting sleeve bands so both sides match
+                  symmetrically, then pause Auto-Rotate on the 3D R6 viewer and drag to inspect both
+                  back seams and armpit edges before uploading.
+                </p>
+                <p>
+                  <strong className="text-white">Keeping hands &amp; waist clean:</strong> Hand caps
+                  live at <span className="font-mono text-white">(217,485)</span> and{" "}
+                  <span className="font-mono text-white">(308,485)</span>. Erasing those 64×64
+                  squares leaves avatar skin exposed naturally instead of turning knuckles into
+                  solid hoodie fabric.
+                </p>
+              </div>
+            </section>
+          </div>
+
+          <aside className="space-y-4 lg:col-span-5">
+            <h2 className="text-xl font-semibold text-white">Roblox Clothing FAQs</h2>
+            <div className="space-y-2.5">
+              {FAQS.map((faq) => (
+                <details
+                  key={faq.question}
+                  className="group rounded-lg border border-[#36222a] bg-[#140f12] p-4"
+                >
+                  <summary className="cursor-pointer list-none text-sm font-medium text-white flex justify-between gap-3">
+                    <span>{faq.question}</span>
+                    <span className="text-[#f43f5e] group-open:rotate-45 transition-transform shrink-0">+</span>
+                  </summary>
+                  <p className="mt-2.5 text-xs leading-relaxed text-[#c4b1b9]">{faq.answer}</p>
+                </details>
+              ))}
+            </div>
+          </aside>
+        </div>
       </div>
+
+      <RelatedTools currentHref="/roblox-shirt-template-editor" />
     </div>
   );
 }

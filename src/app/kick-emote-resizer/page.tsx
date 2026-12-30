@@ -3,11 +3,14 @@ import { buildPageMetadata } from "@/lib/seo-meta";
 import {
   buildBreadcrumbSchema,
   buildFaqSchema,
+  buildHowToSchema,
   buildWebAppSchema,
   type FaqItem,
+  type HowToStep,
 } from "@/lib/json-ld";
 import { JsonLdScript } from "@/components/JsonLdScript";
 import { KickEmoteStudio } from "@/components/tools/KickEmoteStudio";
+import { RelatedTools } from "@/components/RelatedTools";
 
 const TITLE = "Kick Emote Resizer — 500x500 Animated GIF & PNG Studio";
 const DESCRIPTION =
@@ -19,31 +22,64 @@ export const metadata = buildPageMetadata({
   path: "/kick-emote-resizer",
 });
 
+const STEPS: HowToStep[] = [
+  {
+    name: "Bring your Kick sticker, loyalty badge, or looping clip",
+    text: "Drag any square or rectangular PNG, WebP, JPG, or looping clip onto the studio dropbox, or click Load Sample Image to exercise instant margin cropping.",
+  },
+  {
+    name: "Trim dead alpha margins and drag to recenter",
+    text: "Leave Auto-Trim Padding switched on to strip blank edges so your character occupies the full 500×500 box, then drag the artwork or tweak Safe Margin (4%–8%).",
+  },
+  {
+    name: "Verify readability across 32px, 64px, and 128px",
+    text: "Inspect the simulated Kick emerald chatbox. Confirm facial gestures, brief callouts, and bold ink contours stay legible beside the subscriber emblem.",
+  },
+  {
+    name: "Dial looping animations strictly beneath 1 MB",
+    text: "Watch the emerald 1 MB meter underneath your preview. If an animated reaction exceeds 1,048,576 bytes, lower Color Palette or Frame Keep Rate until it clears green.",
+  },
+  {
+    name: "Publish inside Kick Creator Dashboard",
+    text: "Save your _kick_500x500 file, head to Creator Dashboard → Community → Emotes, lock in your permanent channel prefix, assign a capitalized suffix, and submit for review.",
+  },
+];
+
 const FAQS: FaqItem[] = [
   {
     question: "What size do Kick emotes need to be in 2026?",
     answer:
-      "Kick accepts a single square master upload sized 500×500 pixels with a strict 1 MB maximum file size. Static graphics use transparent PNG (or WebP converted to PNG here), while animated channel emotes must be exported as looping GIF files under 1 MB.",
+      "Kick takes one square submission sized 500×500 pixels weighing strictly under 1 MB. Kick's CDN automatically scales that single high-resolution master down to 32×32, 64×64, and 128×128 across web, desktop, iOS, and Android stream rooms.",
   },
   {
-    question: "What is the Kick animated emote size limit?",
+    question: "How many channel and subscriber emotes does Kick allow?",
     answer:
-      "Animated Kick emotes share the 500×500 square canvas and 1,048,576-byte (1 MB) ceiling. Because 500px GIF frames store substantially more color indices than 112px Twitch files, trimming frame rate or reducing palette colors between 64 and 128 shades is the fastest fix when uploads reject.",
+      "Standard Kick broadcasters unlock up to 60 free room-specific channel emotes usable by everyone inside that stream. Once you hit Kick Affiliate or Verified partner status, you unlock 24 additional subscriber-only global emotes (84 total custom slots).",
   },
   {
-    question: "Why do my Kick emotes look tiny compared to other streamers?",
+    question: "What is Kick's animated emote size limit and ideal frame duration?",
     answer:
-      "Most drawing apps export a square canvas padded with 10% to 25% empty transparent space around the artwork. Turning on Auto-Trim Padding removes invisible outer margins so the character fills the entire 500×500 frame and renders noticeably larger at 28px–32px in Kick chat.",
+      "Looping Kick animations share the exact 500×500 square dimension and 1,048,576-byte (1 MB) ceiling as stills. Short seamless loops running 10 to 18 frames deliver snappy bounce energy inside fast IRL or esports feeds without blowing past the cap.",
   },
   {
-    question: "Can I resize Kick subscriber badges with this tool too?",
+    question: "Why does Kick force streamers to choose a permanent channel prefix?",
     answer:
-      "Yes. Upload your loyalty badge icon, keep Auto-Trim enabled, verify readability inside the tiny inline subscriber badge slot in the chat simulator, and export a crisp square 500×500 PNG under 1 MB ready for Kick Creator Dashboard.",
+      "Kick combines your unique channel prefix (such as 'kpx') with each emote's suffix ('kpxHype') to prevent viewers from accidentally firing stickers during everyday sentences. Choose a short 3–5 letter prefix carefully because Kick blocks removing prefixes later.",
   },
   {
-    question: "How do I fix the 'File too large' error on Kick Creator Dashboard?",
+    question: "Can I resize Kick subscriber loyalty badges with this utility?",
     answer:
-      "Switch to the sample or drop your offending GIF directly into this workspace, check the live red/green 1 MB gauge, and gradually lower Color Palette from 256 toward 64 or reduce Frame Keep Rate until the gauge flips green before downloading.",
+      "Yes. Loyalty badges representing 1-month, 3-month, 6-month, or 1-year Kick subscriptions also expect clean square transparent PNG submissions up to 500×500 under 1 MB. Check clarity inside the miniature badge icon beside the username in our simulator.",
+  },
+  {
+    question: "Why do my Kick emotes appear smaller than competing streamers?",
+    answer:
+      "Illustration apps such as Procreate, Krita, and Clip Studio frequently export generous invisible borders around drawn characters. Auto-Trim Padding slices away that dead margin so the actual mascot spans corner to corner inside the 500×500 export.",
+  },
+  {
+    question: "How long does Kick moderation review take for new emotes?",
+    answer:
+      "Kick staff typically evaluate newly submitted channel assets within 24 to 48 hours. Clean original mascots without copyrighted brand trademarks, offensive lettering, or impersonation badges usually receive fastest clearance.",
   },
 ];
 
@@ -56,11 +92,22 @@ export default function KickEmotePage() {
           path: "/kick-emote-resizer",
           description: DESCRIPTION,
           featureList: [
-            "Exact 500x500 PNG and animated GIF output",
+            "Exact 500x500 PNG and animated GIF export",
             "Auto-trim invisible transparent padding",
+            "GPU-accelerated drag-to-recenter square cropper",
             "Live 1 MB Kick file-size compliance meter",
-            "Inline Kick dark-mode chat and sub-badge simulator",
+            "Kick dark-mode chat and 32/64/128px display simulator",
           ],
+        })}
+      />
+      <JsonLdScript
+        data={buildHowToSchema({
+          name: "How to Resize & Upload 500×500 Emotes for Kick",
+          description:
+            "Prepare static PNG and animated GIF emotes under Kick's 1 MB cap with auto-trimmed padding and live dark-chat inspection.",
+          path: "/kick-emote-resizer",
+          steps: STEPS,
+          totalTime: "PT2M",
         })}
       />
       <JsonLdScript
@@ -83,103 +130,169 @@ export default function KickEmotePage() {
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#a6b5a7]">
           Kick asks for a single crisp 500×500 square file under 1 MB. Strip dead transparent
-          borders, squeeze multi-frame GIF animations into budget, and double-check legibility in
-          a simulated Kick dark chat box before uploading.
+          borders, squeeze multi-frame loops into budget, and inspect readability at 32/64/128px
+          inside simulated Kick dark chat.
         </p>
       </div>
 
       <KickEmoteStudio />
 
-      <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12">
-        <div className="space-y-8 lg:col-span-7">
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Kick Emote &amp; Subscriber Badge Specification Table (2026)
-            </h2>
-            <div className="mt-3 overflow-x-auto rounded-lg border border-[#223222]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#131a14] text-[#8bff61]">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Asset Slot</th>
-                    <th className="px-4 py-2.5 font-semibold">Dimensions</th>
-                    <th className="px-4 py-2.5 font-semibold">Format</th>
-                    <th className="px-4 py-2.5 font-semibold">Max Weight</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1d2b1d] bg-[#0f1310] text-[#cbd5e1]">
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Static Channel Emote</td>
-                    <td className="px-4 py-2.5 font-mono">500×500 px</td>
-                    <td className="px-4 py-2.5">PNG (Transparent)</td>
-                    <td className="px-4 py-2.5 font-mono">1 MB</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Animated Channel Emote</td>
-                    <td className="px-4 py-2.5 font-mono">500×500 px</td>
-                    <td className="px-4 py-2.5">GIF (Looping)</td>
-                    <td className="px-4 py-2.5 font-mono">1 MB</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Subscriber Loyalty Badge</td>
-                    <td className="px-4 py-2.5 font-mono">500×500 px square</td>
-                    <td className="px-4 py-2.5">PNG (Transparent)</td>
-                    <td className="px-4 py-2.5 font-mono">1 MB</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Chat Display Scale</td>
-                    <td className="px-4 py-2.5 font-mono">28–32 px tall</td>
-                    <td className="px-4 py-2.5">Auto-scaled by Kick</td>
-                    <td className="px-4 py-2.5 font-mono">—</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              How to Upload Emotes in Kick Creator Dashboard
-            </h2>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#b2c0b3]">
-              <li>Sign into Kick and open <strong className="text-white">Creator Dashboard → Community → Emotes</strong>.</li>
-              <li>Set your permanent channel prefix first (for example <code className="rounded bg-[#1a221b] px-1.5 py-0.5 font-mono text-xs text-[#8bff61]">kpx</code>) so viewers trigger emotes intentionally rather than mid-sentence.</li>
-              <li>Select an open static or animated slot and pick the <code className="font-mono text-xs">_kick_500x500</code> file exported above.</li>
-              <li>Enter a concise, capitalized suffix name (e.g., <code className="font-mono text-xs">Hype</code>), confirm transparent edges against Kick&apos;s dark chat background, and submit for approval.</li>
-            </ol>
-          </section>
-
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Fixing Blurry Scaling &amp; Oversized Animated GIFs
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#b2c0b3]">
-              Unlike Twitch&apos;s legacy 112px manual boxes, Kick ingests 500×500 GIFs directly,
-              which means uncompressed 30 FPS screen recordings blow straight past 1 MB. Dropping
-              animation cadence to 65–75% of source frames keeps energetic bounce timing intact
-              while halving byte weight. For illustrated text emotes, keep words to three or four
-              chunky characters and check the chat legibility alert before exporting.
-            </p>
-          </section>
-        </div>
-
-        <aside className="space-y-4 lg:col-span-5">
-          <h2 className="text-xl font-semibold text-white">Kick Emote FAQs</h2>
-          <div className="space-y-3">
-            {FAQS.map((faq) => (
-              <details
-                key={faq.question}
-                className="group rounded-lg border border-[#223222] bg-[#101411] p-4"
-              >
-                <summary className="cursor-pointer list-none text-sm font-medium text-white flex justify-between gap-3">
-                  <span>{faq.question}</span>
-                  <span className="text-[#53fc18] group-open:rotate-45 transition-transform">+</span>
-                </summary>
-                <p className="mt-2.5 text-xs leading-relaxed text-[#a6b5a7]">{faq.answer}</p>
-              </details>
-            ))}
+      <div className="mt-14 space-y-12">
+        <section>
+          <h2 className="text-xl font-semibold text-white">
+            Kick Emote Quota &amp; Loyalty Badge Specification Matrix (2026)
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-[#a6b5a7]">
+            Kick simplifies broadcast branding by requiring one sharp 500×500 master file per slot
+            instead of separate manual resolution boxes. Review every quota and badge rule below.
+          </p>
+          <div className="mt-4 overflow-x-auto rounded-lg border border-[#223222]">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#131a14] text-[#8bff61]">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">Kick Stream Asset</th>
+                  <th className="px-4 py-2.5 font-semibold">Master Canvas</th>
+                  <th className="px-4 py-2.5 font-semibold">Encoding</th>
+                  <th className="px-4 py-2.5 font-semibold">Ceiling</th>
+                  <th className="px-4 py-2.5 font-semibold">Broadcaster Eligibility</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1d2b1d] bg-[#0f1310] text-[#cbd5e1]">
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Community Room Emote</td>
+                  <td className="px-4 py-2.5 font-mono">500×500 px</td>
+                  <td className="px-4 py-2.5">Lossless PNG</td>
+                  <td className="px-4 py-2.5 font-mono">1 MB</td>
+                  <td className="px-4 py-2.5">60 slots (every account)</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Animated Reaction Loop</td>
+                  <td className="px-4 py-2.5 font-mono">500×500 px</td>
+                  <td className="px-4 py-2.5">Animated GIF</td>
+                  <td className="px-4 py-2.5 font-mono">1 MB</td>
+                  <td className="px-4 py-2.5">Shared within room quota</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Subscriber Global Emote</td>
+                  <td className="px-4 py-2.5 font-mono">500×500 px</td>
+                  <td className="px-4 py-2.5">PNG or GIF</td>
+                  <td className="px-4 py-2.5 font-mono">1 MB</td>
+                  <td className="px-4 py-2.5">24 slots (Affiliate / Verified)</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Tenure Loyalty Badge</td>
+                  <td className="px-4 py-2.5 font-mono">500×500 px</td>
+                  <td className="px-4 py-2.5">Alpha PNG</td>
+                  <td className="px-4 py-2.5 font-mono">1 MB</td>
+                  <td className="px-4 py-2.5">1m, 3m, 6m, 1y milestones</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">CDN Chat Rendition</td>
+                  <td className="px-4 py-2.5 font-mono">32 / 64 / 128 px</td>
+                  <td className="px-4 py-2.5">Automatic</td>
+                  <td className="px-4 py-2.5 font-mono">—</td>
+                  <td className="px-4 py-2.5">Mobile, desktop &amp; POP-out</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </aside>
+        </section>
+
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-8 lg:col-span-7">
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                How to Package &amp; Submit Kick Emotes (5 Steps)
+              </h2>
+              <ol className="mt-4 space-y-3">
+                {STEPS.map((step, i) => (
+                  <li
+                    key={step.name}
+                    id={`step-${i + 1}`}
+                    className="rounded-lg border border-[#223222] bg-[#101411] p-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#53fc18]/18 font-mono text-xs font-bold text-[#8bff61]">
+                        {i + 1}
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{step.name}</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-[#a6b5a7]">{step.text}</p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                Prefix Naming Strategy &amp; Subscriber Tier Planning
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#b2c0b3]">
+                Before adding your inaugural sticker pack, lock down a memorable three-to-five
+                character channel prefix inside Kick settings—once registered, prefixes stay glued
+                permanently to your broadcast identity. Pair lowercase prefixes with capitalized
+                reaction suffixes (for example <code className="font-mono text-[#8bff61]">zoxPog</code>,{" "}
+                <code className="font-mono text-[#8bff61]">zoxFail</code>,{" "}
+                <code className="font-mono text-[#8bff61]">zoxGG</code>) so autocomplete suggestions
+                surface immediately as viewers begin typing mid-broadcast. Reserve your 24 Affiliate
+                or Verified subscriber slots for signature animated loops and insider catchphrases,
+                leaving the 60 community slots stocked with expressive everyday reactions everyone
+                can spam during raids, clutches, and IRL meetups.
+              </p>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                Solving Common Kick Rejection &amp; Quality Complaints
+              </h2>
+              <div className="mt-3 space-y-3 text-sm text-[#b2c0b3]">
+                <p>
+                  <strong className="text-white">Blurry upscale when reusing legacy exports:</strong>{" "}
+                  Broadcasters importing old 112px downloads into Kick&apos;s 500×500 box end up
+                  with smeared eyebrows inside the large picker modal. Always pull your
+                  illustrator&apos;s original 1024px+ layered master file when preparing Kick
+                  graphics.
+                </p>
+                <p>
+                  <strong className="text-white">Stuck above 1 MB on multi-frame clips:</strong>{" "}
+                  Unoptimized 30 FPS screen captures skyrocket past 1 MB at 500px dimensions. Bring
+                  Color Palette down toward 64–96 shades and drop Frame Keep Rate toward 60%–75% to
+                  maintain lively tempo cleanly within 700–920 KB.
+                </p>
+                <p>
+                  <strong className="text-white">Hard-to-read captions during hype trains:</strong>{" "}
+                  Words exceeding four bold letters collapse into unreadable gray blocks at 32px
+                  speed. Rely on exaggerated eyes, punchy symbols, and dark ink borders backed by
+                  tight auto-trimming so every emote punches cleanly across Kick&apos;s obsidian
+                  feed.
+                </p>
+              </div>
+            </section>
+          </div>
+
+          <aside className="space-y-4 lg:col-span-5">
+            <h2 className="text-xl font-semibold text-white">Kick Emote FAQs</h2>
+            <div className="space-y-2.5">
+              {FAQS.map((faq) => (
+                <details
+                  key={faq.question}
+                  className="group rounded-lg border border-[#223222] bg-[#101411] p-4"
+                >
+                  <summary className="cursor-pointer list-none text-sm font-medium text-white flex justify-between gap-3">
+                    <span>{faq.question}</span>
+                    <span className="text-[#53fc18] group-open:rotate-45 transition-transform shrink-0">+</span>
+                  </summary>
+                  <p className="mt-2.5 text-xs leading-relaxed text-[#a6b5a7]">{faq.answer}</p>
+                </details>
+              ))}
+            </div>
+          </aside>
+        </div>
       </div>
+
+      <RelatedTools currentHref="/kick-emote-resizer" />
     </div>
   );
 }

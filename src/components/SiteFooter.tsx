@@ -61,16 +61,16 @@ export function SiteFooter() {
 
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[#cfd6e4]">
-                More Free Creator Tools
+                Sister Projects
               </h2>
               <p className="mt-2 text-xs leading-relaxed text-[#8d96a8]">
                 <a
                   href="https://kikpin.me"
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="noopener"
                   className="text-[#cbd5e1] underline decoration-[#475569] underline-offset-2 transition-colors hover:text-white"
                 >
-                  KikPin — Pinterest Media &amp; Creator Tools
+                  KikPin — Pinterest Creator Tools
                 </a>
               </p>
             </div>

@@ -3,11 +3,14 @@ import { buildPageMetadata } from "@/lib/seo-meta";
 import {
   buildBreadcrumbSchema,
   buildFaqSchema,
+  buildHowToSchema,
   buildWebAppSchema,
   type FaqItem,
+  type HowToStep,
 } from "@/lib/json-ld";
 import { JsonLdScript } from "@/components/JsonLdScript";
 import { DiscordEmojiStudio } from "@/components/tools/DiscordEmojiStudio";
+import { RelatedTools } from "@/components/RelatedTools";
 
 const TITLE = "Discord Emoji Resizer — 128x128 & Sub-256KB GIF Shrinker";
 const DESCRIPTION =
@@ -19,31 +22,64 @@ export const metadata = buildPageMetadata({
   path: "/discord-emoji-resizer",
 });
 
+const STEPS: HowToStep[] = [
+  {
+    name: "Pick Emoji (128px / 256 KB) or Sticker (320px / 512 KB)",
+    text: "Use the top-right toggle to lock either Discord's strict 256 KB custom emoji cap or the larger 512 KB server sticker ceiling before loading media.",
+  },
+  {
+    name: "Drop your PNG artwork or oversized animated GIF",
+    text: "Drag any square or widescreen clip onto the workspace (or click Load Sample Image (GIF)). Auto-Trim clears wasted transparent margins immediately.",
+  },
+  {
+    name: "Shrink palette shades and frame rate to turn the meter green",
+    text: "For heavy animated GIFs, drag Color Palette toward 64–128 colors and lower FPS/Frame-Keep rate — or press Auto-Fit Under Limit to test progressive presets automatically.",
+  },
+  {
+    name: "Verify contrast across Dark, Ash, and Onyx Discord themes",
+    text: "Toggle all three theme pills to inspect both the 48px standalone jumbo emoji and the tiny 16px reaction pill badge before saving.",
+  },
+  {
+    name: "Upload inside Discord Server Settings",
+    text: "Download your passing file, open Discord → Server Settings → Emoji (or Stickers), click Upload Emoji, and pick a short lowercase alias without spaces.",
+  },
+];
+
 const FAQS: FaqItem[] = [
   {
-    question: "What is the exact Discord emoji size limit for PNG and GIF files?",
+    question: "Why does Discord reject my GIF even when normal messages allow 10–20 MB?",
     answer:
-      "Every custom server emoji must be square, recommended at 128×128 pixels, and strictly no heavier than 256 KB (262,144 bytes). Static PNGs easily pass, whereas animated GIFs often fail upload until frames or color tables are trimmed.",
+      "Discord separates chat attachment limits from custom reaction assets. Normal message uploads permit up to 20 MB (previously 10 MB) on free accounts and more with Nitro, whereas custom server emojis are locked strictly to 256 KB (262,144 bytes) and stickers to 512 KB across every single subscription tier.",
   },
   {
-    question: "How do I compress a GIF for Discord emoji under 256 KB without destroying quality?",
+    question: "How do I compress a GIF for a Discord emoji under 256 KB without turning it into mush?",
     answer:
-      "Lower Color Palette quantization from 256 colors down to 64–96 shades first—flat cartoons rarely lose visible shading—and trim FPS/Frame-Keep rate by 20% to 40%. You can also click Auto-Fit Under 256 KB to test progressive presets automatically.",
+      "Always scale dimensions first: collapsing a 512×512 GIF down to 128×128 instantly strips 94% of total pixel area with zero lost chat sharpness. Next trim the palette from 256 shades down to 64–96 colors, and only reduce frame count last while keeping loop timing evenly redistributed.",
   },
   {
-    question: "What is the difference between a Discord emoji and a Discord sticker?",
+    question: "Does Discord Nitro raise the 256 KB custom emoji upload ceiling?",
     answer:
-      "Emojis render inline inside sentences (22px), standalone jumbo messages (48px), and tiny message reactions (16px) with a 128×128 / 256 KB cap. Stickers display as much larger standalone stamps at 320×320 pixels with a 512 KB ceiling.",
+      "No. Nitro and Nitro Basic unlock cross-server usage, animated emoji posting, and larger message uploads (50 MB / 1 GB), but Server Settings still rejects any custom emoji heavier than 256 KB or any custom sticker exceeding 512 KB.",
   },
   {
-    question: "Why preview on Dark, Ash, and Onyx Discord themes?",
+    question: "What is the exact difference between a Discord emoji and a Discord sticker?",
     answer:
-      "Discord users switch between classic Dark gray (#313338), deeper Ash (#1e1f22), and OLED-black Onyx (#090a0c). Dark ink outlines vanish on Onyx while bright sticker fringes glow on Dark, so flipping themes exposes contrast traps early.",
+      "Custom emojis appear inline inside sentences (22px), solo jumbo messages (48px), and message reaction pills (16px) at 128×128 px / 256 KB. Server stickers render as standalone 160px stamps exported at 320×320 px under 512 KB (maximum 5 seconds loop).",
   },
   {
-    question: "Do animated server emojis require Discord Nitro to use?",
+    question: "Should I preview emojis on Dark, Ash, and Onyx Discord themes?",
     answer:
-      "Any server owner can upload up to 50 animated emoji slots even without Server Boosts, though members need Discord Nitro (or Nitro Basic) to post animated reactions or use custom emojis across separate servers.",
+      "Yes. Discord members routinely flip between classic Dark (#313338), deeper Ash (#1e1f22), and OLED-black Onyx (#090a0c). Dark ink lettering vanishes invisibly against Onyx while uncleaned sticker fringes pop glaringly bright on Dark.",
+  },
+  {
+    question: "Does shrinking frame rate make my animated reaction play faster?",
+    answer:
+      "No. When our encoder skips frames according to your FPS slider, it divides the original total animation duration evenly across the retained frames so the bounce, wave, or head-nod loop preserves its original tempo.",
+  },
+  {
+    question: "How many custom emoji slots does a free Discord server start with?",
+    answer:
+      "Every unboosted Discord community includes 50 static emoji slots plus 50 animated emoji slots (100 total). Server Boost Level 1 doubles that ceiling to 100 static / 100 animated slots, Level 2 raises it to 150 each, and Level 3 unlocks 250 static plus 250 animated slots.",
   },
 ];
 
@@ -61,6 +97,16 @@ export default function DiscordEmojiPage() {
             "One-click Auto-Fit Under Limit optimizer",
             "Live Discord Dark, Ash, and Onyx message & reaction pill preview",
           ],
+        })}
+      />
+      <JsonLdScript
+        data={buildHowToSchema({
+          name: "How to Compress & Resize a Discord GIF Emoji Under 256 KB",
+          description:
+            "Shrink static PNGs and heavy looping GIFs to exact 128×128 px under Discord's 256 KB ceiling (or 320×320 stickers under 512 KB).",
+          path: "/discord-emoji-resizer",
+          steps: STEPS,
+          totalTime: "PT2M",
         })}
       />
       <JsonLdScript
@@ -90,101 +136,155 @@ export default function DiscordEmojiPage() {
 
       <DiscordEmojiStudio />
 
-      <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12">
-        <div className="space-y-8 lg:col-span-7">
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Discord Emoji vs. Server Sticker Limits Comparison
-            </h2>
-            <div className="mt-3 overflow-x-auto rounded-lg border border-[#252a42]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#151824] text-[#b5beff]">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Property</th>
-                    <th className="px-4 py-2.5 font-semibold">Custom Emoji</th>
-                    <th className="px-4 py-2.5 font-semibold">Server Sticker</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#222740] bg-[#10121a] text-[#cbd5e1]">
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Target Canvas</td>
-                    <td className="px-4 py-2.5 font-mono">128×128 px</td>
-                    <td className="px-4 py-2.5 font-mono">320×320 px</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Hard File Size Cap</td>
-                    <td className="px-4 py-2.5 font-mono text-emerald-300">256 KB max</td>
-                    <td className="px-4 py-2.5 font-mono text-emerald-300">512 KB max</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">In-Chat Display</td>
-                    <td className="px-4 py-2.5">16px reaction · 48px jumbo</td>
-                    <td className="px-4 py-2.5">160px card display</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5 font-medium text-white">Accepted Formats</td>
-                    <td className="px-4 py-2.5">PNG, JPG, GIF (animated)</td>
-                    <td className="px-4 py-2.5">PNG, APNG, GIF</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Three Rules for Crisp Sub-256KB GIF Compression
-            </h2>
-            <ul className="mt-3 space-y-2.5 text-sm text-[#a6adc4]">
-              <li>
-                <strong className="text-white">Shrink dimensions before trimming frames:</strong>{" "}
-                Scaling a 480px GIF directly to 128×128 cuts pixel area by over 92%, eliminating most
-                bloat instantly before any palette crunch begins.
-              </li>
-              <li>
-                <strong className="text-white">Target 64–96 palette entries:</strong> Human eyes
-                scarcely detect missing gradient shades inside a bouncing 16px reaction icon, yet
-                halving the GIF color dictionary drops file size drastically.
-              </li>
-              <li>
-                <strong className="text-white">Keep timing even when skipping frames:</strong> Our
-                encoder redistributes original total animation length across kept frames so your
-                reaction keeps its intended loop cadence rather than playing in fast-forward.
-              </li>
-            </ul>
-          </section>
-
-          <section>
-            <h2 className="text-xl font-semibold text-white">
-              Adding Custom Emojis in Discord Server Settings
-            </h2>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#a6adc4]">
-              <li>Click your server name at the top-left corner and choose <strong className="text-white">Server Settings</strong>.</li>
-              <li>Open <strong className="text-white">Emoji</strong> (or <strong className="text-white">Stickers</strong> for 320px exports) from the left navigation rail.</li>
-              <li>Press <strong className="text-white">Upload Emoji</strong> and select your green-passing <code className="font-mono text-xs">_emoji_128</code> file.</li>
-              <li>Give it a short lowercase alias with no spaces (like <code className="font-mono text-xs">frog_hype</code>) so members autocomplete it cleanly.</li>
-            </ol>
-          </section>
-        </div>
-
-        <aside className="space-y-4 lg:col-span-5">
-          <h2 className="text-xl font-semibold text-white">Discord Emoji FAQs</h2>
-          <div className="space-y-3">
-            {FAQS.map((faq) => (
-              <details
-                key={faq.question}
-                className="group rounded-lg border border-[#252a42] bg-[#121520] p-4"
-              >
-                <summary className="cursor-pointer list-none text-sm font-medium text-white flex justify-between gap-3">
-                  <span>{faq.question}</span>
-                  <span className="text-[#818cf8] group-open:rotate-45 transition-transform">+</span>
-                </summary>
-                <p className="mt-2.5 text-xs leading-relaxed text-[#a6adc4]">{faq.answer}</p>
-              </details>
-            ))}
+      <div className="mt-14 space-y-12">
+        <section>
+          <h2 className="text-xl font-semibold text-white">
+            Discord GIF &amp; Upload Limits by Tier (2026 Cheat Sheet)
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-[#a6adc4]">
+            Custom emoji and sticker caps never increase with Nitro subscriptions—here is how every
+            Discord slot compares side by side.
+          </p>
+          <div className="mt-4 overflow-x-auto rounded-lg border border-[#252a42]">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#151824] text-[#b5beff]">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">Discord Slot</th>
+                  <th className="px-4 py-2.5 font-semibold">Recommended Canvas</th>
+                  <th className="px-4 py-2.5 font-semibold">Free Account Cap</th>
+                  <th className="px-4 py-2.5 font-semibold">Nitro Cap</th>
+                  <th className="px-4 py-2.5 font-semibold">Chat Display Size</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#222740] bg-[#10121a] text-[#cbd5e1]">
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Custom Server Emoji</td>
+                  <td className="px-4 py-2.5 font-mono">128×128 px (1:1)</td>
+                  <td className="px-4 py-2.5 font-mono text-emerald-300">256 KB hard cap</td>
+                  <td className="px-4 py-2.5 font-mono text-emerald-300">256 KB hard cap</td>
+                  <td className="px-4 py-2.5">16px pill · 48px jumbo</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Server Sticker</td>
+                  <td className="px-4 py-2.5 font-mono">320×320 px (1:1)</td>
+                  <td className="px-4 py-2.5 font-mono text-emerald-300">512 KB (≤5s loop)</td>
+                  <td className="px-4 py-2.5 font-mono text-emerald-300">512 KB (≤5s loop)</td>
+                  <td className="px-4 py-2.5">160px card stamp</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Chat Attachment GIF</td>
+                  <td className="px-4 py-2.5 font-mono">Any aspect ratio</td>
+                  <td className="px-4 py-2.5 font-mono">10–20 MB</td>
+                  <td className="px-4 py-2.5 font-mono">50 MB / 1 GB</td>
+                  <td className="px-4 py-2.5">Embedded player</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-2.5 font-medium text-white">Accepted Emoji Formats</td>
+                  <td className="px-4 py-2.5 font-mono">Square RGBA</td>
+                  <td className="px-4 py-2.5">PNG, JPG, GIF</td>
+                  <td className="px-4 py-2.5">PNG, JPG, Animated GIF</td>
+                  <td className="px-4 py-2.5">Auto-scaled by client</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </aside>
+        </section>
+
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-8 lg:col-span-7">
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                How to Shrink &amp; Upload Discord Emojis Under 256 KB (5 Steps)
+              </h2>
+              <ol className="mt-4 space-y-3">
+                {STEPS.map((step, i) => (
+                  <li
+                    key={step.name}
+                    id={`step-${i + 1}`}
+                    className="rounded-lg border border-[#252a42] bg-[#121520] p-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#5865f2]/25 font-mono text-xs font-bold text-[#c7d2fe]">
+                        {i + 1}
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{step.name}</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-[#a6adc4]">{step.text}</p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                Scale → Quantize → Skip Frames: Optimal Compression Order
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#a6adc4]">
+                Most online compressors hand you one vague &ldquo;quality&rdquo; slider and make you
+                guess blindly. Tackling a 3 MB reaction GIF in the right mathematical order cuts
+                byte size drastically while preserving sharp bounce energy:
+              </p>
+              <ul className="mt-3 space-y-2 text-sm text-[#a6adc4]">
+                <li>
+                  <strong className="text-white">1. Downscale to 128×128 first:</strong> Dropping
+                  from 512px to 128px slashes raw pixel count by 93.7% instantly—the single biggest
+                  win with zero visible blur in chat.
+                </li>
+                <li>
+                  <strong className="text-white">2. Quantize palette entries to 64–96 shades:</strong>{" "}
+                  Cartoon memes and streamer mascots rarely span 256 unique hues inside a tiny 16px
+                  reaction badge, so trimming the dictionary shrinks LZW entropy cleanly.
+                </li>
+                <li>
+                  <strong className="text-white">3. Drop frames evenly as a final lever:</strong>{" "}
+                  Reducing cadence from 100% toward 55%–70% shaves another third off final byte size
+                  while maintaining even loop timing across kept frames.
+                </li>
+              </ul>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-semibold text-white">
+                Troubleshooting Common Discord Emoji Errors
+              </h2>
+              <div className="mt-3 space-y-3 text-sm text-[#a6adc4]">
+                <p>
+                  <strong className="text-white">&ldquo;Image must be smaller than 256 KB&rdquo;:</strong>{" "}
+                  Watch the live budget meter—even 257 KB gets bounced automatically by Discord&apos;s
+                  API. Hit <strong className="text-white">Auto-Fit Under 256 KB</strong> to step down
+                  frame rate and color depth until the bar turns bright emerald with safe headroom.
+                </p>
+                <p>
+                  <strong className="text-white">Black ink lines invisible on OLED Onyx:</strong>{" "}
+                  Members running Discord&apos;s Onyx theme see pure <span className="font-mono text-white">#090A0C</span> backgrounds. Add a thin pale rim around black text memes or test all three theme buttons before saving to Server Settings.
+                </p>
+              </div>
+            </section>
+          </div>
+
+          <aside className="space-y-4 lg:col-span-5">
+            <h2 className="text-xl font-semibold text-white">Discord Emoji FAQs</h2>
+            <div className="space-y-2.5">
+              {FAQS.map((faq) => (
+                <details
+                  key={faq.question}
+                  className="group rounded-lg border border-[#252a42] bg-[#121520] p-4"
+                >
+                  <summary className="cursor-pointer list-none text-sm font-medium text-white flex justify-between gap-3">
+                    <span>{faq.question}</span>
+                    <span className="text-[#818cf8] group-open:rotate-45 transition-transform shrink-0">+</span>
+                  </summary>
+                  <p className="mt-2.5 text-xs leading-relaxed text-[#a6adc4]">{faq.answer}</p>
+                </details>
+              ))}
+            </div>
+          </aside>
+        </div>
       </div>
+
+      <RelatedTools currentHref="/discord-emoji-resizer" />
     </div>
   );
 }

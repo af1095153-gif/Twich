@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Film,
   Image as ImageIcon,
+  Loader2,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -193,7 +194,7 @@ export function TwitchEmoteStudio() {
     if (!hasMedia) return;
     const t = setTimeout(() => {
       void buildPack();
-    }, 100);
+    }, 180);
     return () => clearTimeout(t);
   }, [hasMedia, buildPack]);
 
@@ -563,10 +564,16 @@ export function TwitchEmoteStudio() {
             onClick={() => void handleExportZip()}
             className="mt-auto flex w-full items-center justify-center gap-2 rounded-md bg-[#9146ff] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#a970ff] disabled:opacity-35"
           >
-            <Archive className="h-3.5 w-3.5" />
+            {processing || zipBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Archive className="h-3.5 w-3.5" />
+            )}
             {zipBusy
               ? "Bundling ZIP…"
-              : `Download 3-Size ${mode === "emote" ? "Emote" : "Badge"} ZIP`}
+              : processing
+                ? "Resizing…"
+                : `Download 3-Size ${mode === "emote" ? "Emote" : "Badge"} ZIP`}
           </button>
         </aside>
       </div>
