@@ -5,6 +5,11 @@ export type FaqItem = {
   answer: string;
 };
 
+export type HowToStep = {
+  name: string;
+  text: string;
+};
+
 export function buildWebsiteSchema() {
   return {
     "@context": "https://schema.org",
@@ -51,6 +56,31 @@ export function buildWebAppSchema(opts: {
       priceCurrency: "USD",
     },
     isAccessibleForFree: true,
+  };
+}
+
+export function buildHowToSchema(opts: {
+  name: string;
+  description: string;
+  path: string;
+  steps: HowToStep[];
+  totalTime?: string;
+}) {
+  const url = opts.path === "/" ? `${SITE_URL}/` : `${SITE_URL}${opts.path}`;
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: opts.name,
+    description: opts.description,
+    totalTime: opts.totalTime ?? "PT2M",
+    url,
+    step: opts.steps.map((step, i) => ({
+      "@type": "HowToStep",
+      position: i + 1,
+      name: step.name,
+      text: step.text,
+      url: `${url}#step-${i + 1}`,
+    })),
   };
 }
 

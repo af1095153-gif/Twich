@@ -1,15 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Eye, EyeOff, Image as ImageIcon, Move, RotateCcw, Upload } from "lucide-react";
+import { Download, Eye, EyeOff, Image as ImageIcon, Loader2, Move, RotateCcw, Upload } from "lucide-react";
 import { formatBytes } from "@/lib/image-metrics";
 import type { DecodedGifFrame } from "@/lib/gif-pipeline";
 
-type BannerPresetId = "server" | "profile" | "invite";
+type BannerPresetId = "server" | "profile" | "nitroGlobal" | "invite";
 
 interface BannerPreset {
   id: BannerPresetId;
   label: string;
+  shortLabel: string;
   width: number;
   height: number;
   ratio: string;
@@ -17,9 +18,10 @@ interface BannerPreset {
 }
 
 const PRESETS: BannerPreset[] = [
-  { id: "server", label: "Server Banner", width: 960, height: 540, ratio: "16:9", perk: "Boost Lvl 2" },
-  { id: "profile", label: "Nitro Profile", width: 600, height: 240, ratio: "5:2", perk: "Discord Nitro" },
-  { id: "invite", label: "Invite Splash", width: 1920, height: 1080, ratio: "16:9", perk: "Boost Lvl 1" },
+  { id: "server", label: "Server Banner", shortLabel: "Server", width: 960, height: 540, ratio: "16:9", perk: "Boost Lvl 2" },
+  { id: "profile", label: "Per-Server Profile", shortLabel: "600×240", width: 600, height: 240, ratio: "5:2", perk: "Discord Nitro" },
+  { id: "nitroGlobal", label: "Global Nitro Profile", shortLabel: "680×240", width: 680, height: 240, ratio: "17:6", perk: "Discord Nitro" },
+  { id: "invite", label: "Invite Splash", shortLabel: "Invite", width: 1920, height: 1080, ratio: "16:9", perk: "Boost Lvl 1" },
 ];
 
 type BannerExportFormat = "image/png" | "image/jpeg" | "image/gif";
@@ -29,13 +31,22 @@ export function DiscordBannerStudio() {
   const srcImgRef = useRef<HTMLImageElement | null>(null);
   const gifFramesRef = useRef<DecodedGifFrame[] | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const imgDomRef = useRef<HTMLImageElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+
+  // Zero-setState GPU transform refs during pointer drag!
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const imgSizeRef = useRef({ w: 1600, h: 900 });
+  const presetRef = useRef<BannerPreset>(PRESETS[1]);
   const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const [presetId, setPresetId] = useState<BannerPresetId>("profile");
   const [hasMedia, setHasMedia] = useState(false);
   const [isGifSource, setIsGifSource] = useState(false);
   const [imgSize, setImgSize] = useState({ w: 1600, h: 900 });
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panDisplay, setPanDisplay] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [showOverlay, setShowOverlay] = useState(true);
   const [exportFmt, setExportFmt] = useState<BannerExportFormat>("image/png");
@@ -47,69 +58,18 @@ export function DiscordBannerStudio() {
   const preset = PRESETS.find((p) => p.id === presetId)!;
 
   useEffect(() => {
-    return () => {
-      if (previewUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrlRef.current);
-    };
-  }, []);
+    presetRef.current = preset;
+  }, [preset]);
+  useEffect(() => {
+    imgSizeRef.current = imgSize;
+  }, [imgSize]);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
 
-  const loadStatic = (url: string, name: string, isBlob = false) => {
-    const img = new window.Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (previewUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrlRef.current);
-      if (isBlob) previewUrlRef.current = url;
-      srcImgRef.current = img;
-      gifFramesRef.current = null;
-      setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
-      setPreviewSrc(url);
-      setIsGifSource(false);
-      setExportFmt("image/png");
-      setPan({ x: 0, y: 0 });
-      setZoom(1);
-      setFileName(name.replace(/\.[^.]+$/, "") || "discord-banner");
-      setHasMedia(true);
-      setStatus(`Loaded ${img.naturalWidth}×${img.naturalHeight}px image. Drag inside the frame to avoid overlap zones.`);
-    };
-    img.onerror = () => setStatus("Failed to decode image.");
-    img.src = url;
-  };
-
-  const handleFile = async (file?: File) => {
-    if (!file) return;
-    if (file.type === "image/gif" || file.name.toLowerCase().endsWith(".gif")) {
-      const buf = await file.arrayBuffer();
-      const { decodeGifToFrames } = await import("@/lib/gif-pipeline");
-      const decoded = await decodeGifToFrames(buf);
-      gifFramesRef.current = decoded.frames;
-      const blobUrl = URL.createObjectURL(file);
-      if (previewUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrlRef.current);
-      previewUrlRef.current = blobUrl;
-      setImgSize({ w: decoded.width, h: decoded.height });
-      setPreviewSrc(blobUrl);
-      setIsGifSource(true);
-      setExportFmt("image/gif");
-      setPan({ x: 0, y: 0 });
-      setZoom(1);
-      setFileName(file.name.replace(/\.[^.]+$/, "") || "discord-banner");
-      setHasMedia(true);
-      setStatus(`Loaded animated GIF (${decoded.width}×${decoded.height}, ${decoded.frames.length} frames).`);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    loadStatic(url, file.name, true);
-  };
-
-  const handleLoadSample = () => {
-    loadStatic("/samples/discord-arena.jpg", "esports-arena-banner", false);
-  };
-
-  // Compute crop source rectangle matching CSS object-cover + pan/zoom
-  const getSourceCrop = useCallback(() => {
-    const srcW = imgSize.w;
-    const srcH = imgSize.h;
-    const targetAspect = preset.width / preset.height;
+  const computeCropFor = (srcW: number, srcH: number, targetW: number, targetH: number, z: number, px: number, py: number) => {
+    const targetAspect = targetW / targetH;
     const srcAspect = srcW / srcH;
-
     let baseW: number;
     let baseH: number;
     if (srcAspect > targetAspect) {
@@ -119,22 +79,127 @@ export function DiscordBannerStudio() {
       baseW = srcW;
       baseH = srcW / targetAspect;
     }
-
-    const sw = baseW / zoom;
-    const sh = baseH / zoom;
+    const sw = baseW / z;
+    const sh = baseH / z;
     const maxOffsetX = Math.max(0, (srcW - sw) / 2);
     const maxOffsetY = Math.max(0, (srcH - sh) / 2);
-    const cx = srcW / 2 - (pan.x / 100) * Math.max(sw * 0.5, maxOffsetX);
-    const cy = srcH / 2 - (pan.y / 100) * Math.max(sh * 0.5, maxOffsetY);
-
+    const cx = srcW / 2 - (px / 100) * Math.max(sw * 0.5, maxOffsetX);
+    const cy = srcH / 2 - (py / 100) * Math.max(sh * 0.5, maxOffsetY);
     return { sx: cx - sw / 2, sy: cy - sh / 2, sw, sh };
-  }, [imgSize, preset.width, preset.height, zoom, pan]);
+  };
+
+  // GPU-accelerated transform update via translate3d + scale inside rAF
+  const applyImgTransformDom = useCallback(() => {
+    const img = imgDomRef.current;
+    const frame = frameRef.current;
+    if (!img || !frame) return;
+    const p = presetRef.current;
+    const { w, h } = imgSizeRef.current;
+    const crop = computeCropFor(w, h, p.width, p.height, zoomRef.current, panRef.current.x, panRef.current.y);
+    const fw = frame.clientWidth || p.width;
+    const fh = frame.clientHeight || p.height;
+    const widthPx = (w / crop.sw) * fw;
+    const tx = -(crop.sx / crop.sw) * fw;
+    const ty = -(crop.sy / crop.sh) * fh;
+    img.style.width = `${widthPx}px`;
+    img.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+  }, []);
+
+  const scheduleTransform = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      applyImgTransformDom();
+    });
+  }, [applyImgTransformDom]);
+
+  useEffect(() => {
+    if (hasMedia) scheduleTransform();
+  }, [hasMedia, presetId, zoom, panDisplay, scheduleTransform]);
+
+  useEffect(() => {
+    const onResize = () => scheduleTransform();
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (previewUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrlRef.current);
+    };
+  }, [scheduleTransform]);
+
+  const loadStatic = (url: string, name: string, isBlob = false) => {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (previewUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrlRef.current);
+      if (isBlob) previewUrlRef.current = url;
+      srcImgRef.current = img;
+      gifFramesRef.current = null;
+      panRef.current = { x: 0, y: 0 };
+      zoomRef.current = 1;
+      imgSizeRef.current = { w: img.naturalWidth, h: img.naturalHeight };
+      setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
+      setPreviewSrc(url);
+      setIsGifSource(false);
+      setExportFmt("image/png");
+      setPanDisplay({ x: 0, y: 0 });
+      setZoom(1);
+      setFileName(name.replace(/\.[^.]+$/, "") || "discord-banner");
+      setHasMedia(true);
+      setStatus(`Loaded ${img.naturalWidth}×${img.naturalHeight}px image. Drag smoothly to clear Discord's overlap zones.`);
+      requestAnimationFrame(() => applyImgTransformDom());
+    };
+    img.onerror = () => setStatus("Failed to decode image.");
+    img.src = url;
+  };
+
+  const handleFile = async (file?: File) => {
+    if (!file) return;
+    if (file.type === "image/gif" || file.name.toLowerCase().endsWith(".gif")) {
+      setExportBusy(true);
+      setStatus("Decoding animated GIF locally…");
+      try {
+        const buf = await file.arrayBuffer();
+        const { decodeGifToFrames } = await import("@/lib/gif-pipeline");
+        const decoded = await decodeGifToFrames(buf);
+        gifFramesRef.current = decoded.frames;
+        const blobUrl = URL.createObjectURL(file);
+        if (previewUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = blobUrl;
+        panRef.current = { x: 0, y: 0 };
+        zoomRef.current = 1;
+        imgSizeRef.current = { w: decoded.width, h: decoded.height };
+        setImgSize({ w: decoded.width, h: decoded.height });
+        setPreviewSrc(blobUrl);
+        setIsGifSource(true);
+        setExportFmt("image/gif");
+        setPanDisplay({ x: 0, y: 0 });
+        setZoom(1);
+        setFileName(file.name.replace(/\.[^.]+$/, "") || "discord-banner");
+        setHasMedia(true);
+        setStatus(`Loaded animated GIF (${decoded.width}×${decoded.height}, ${decoded.frames.length} frames).`);
+      } finally {
+        setExportBusy(false);
+      }
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    loadStatic(url, file.name, true);
+  };
 
   const handleExport = async () => {
     if (!hasMedia) return;
     setExportBusy(true);
     try {
-      const crop = getSourceCrop();
+      const crop = computeCropFor(
+        imgSizeRef.current.w,
+        imgSizeRef.current.h,
+        preset.width,
+        preset.height,
+        zoomRef.current,
+        panRef.current.x,
+        panRef.current.y
+      );
 
       if (exportFmt === "image/gif" && gifFramesRef.current) {
         const { encodeFramesToGif } = await import("@/lib/gif-pipeline");
@@ -187,11 +252,7 @@ export function DiscordBannerStudio() {
     }
   };
 
-  // Compute CSS preview background transform cleanly matching getSourceCrop()
-  const crop = getSourceCrop();
-  const imgWidthPct = (imgSize.w / crop.sw) * 100;
-  const imgLeftPct = -(crop.sx / crop.sw) * 100;
-  const imgTopPct = -(crop.sy / crop.sh) * 100;
+  const isProfilePreset = presetId === "profile" || presetId === "nitroGlobal";
 
   return (
     <section
@@ -220,7 +281,7 @@ export function DiscordBannerStudio() {
           <button
             id="banner-sample-btn"
             type="button"
-            onClick={handleLoadSample}
+            onClick={() => loadStatic("/samples/discord-arena.jpg", "esports-arena-banner", false)}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/20 px-3 py-1.5 text-xs font-medium text-[#c9cfff] hover:bg-[#5865f2]/30"
           >
             <ImageIcon className="h-3.5 w-3.5" />
@@ -235,14 +296,15 @@ export function DiscordBannerStudio() {
               id={`banner-preset-${p.id}`}
               type="button"
               onClick={() => {
+                panRef.current = { x: 0, y: 0 };
+                setPanDisplay({ x: 0, y: 0 });
                 setPresetId(p.id);
-                setPan({ x: 0, y: 0 });
               }}
               className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                 presetId === p.id ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
               }`}
             >
-              {p.label} ({p.width}×{p.height})
+              {p.shortLabel}
             </button>
           ))}
         </div>
@@ -250,24 +312,45 @@ export function DiscordBannerStudio() {
 
       {/* Main Viewport + Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px]">
-        <div className="flex flex-col items-center justify-center bg-[#0c0e14] p-5 sm:p-8 min-h-[380px]">
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            void handleFile(e.dataTransfer.files?.[0]);
+          }}
+          className="flex flex-col items-center justify-center bg-[#0c0e14] p-5 sm:p-8 min-h-[380px]"
+        >
           <div
+            ref={frameRef}
             id="banner-crop-frame"
             onPointerDown={(e) => {
               if (!hasMedia) return;
               e.currentTarget.setPointerCapture(e.pointerId);
-              dragRef.current = { sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y };
+              dragRef.current = {
+                sx: e.clientX,
+                sy: e.clientY,
+                px: panRef.current.x,
+                py: panRef.current.y,
+              };
             }}
+            // ZERO React setState inside onPointerMove — 60fps GPU translate3d!
             onPointerMove={(e) => {
               if (!dragRef.current) return;
               const dx = ((e.clientX - dragRef.current.sx) / e.currentTarget.clientWidth) * 140;
               const dy = ((e.clientY - dragRef.current.sy) / e.currentTarget.clientHeight) * 140;
-              setPan({
+              panRef.current = {
                 x: Math.max(-100, Math.min(100, dragRef.current.px + dx)),
                 y: Math.max(-100, Math.min(100, dragRef.current.py + dy)),
-              });
+              };
+              scheduleTransform();
             }}
             onPointerUp={() => {
+              if (dragRef.current) {
+                setPanDisplay({
+                  x: Math.round(panRef.current.x),
+                  y: Math.round(panRef.current.y),
+                });
+              }
               dragRef.current = null;
             }}
             onPointerCancel={() => {
@@ -278,16 +361,13 @@ export function DiscordBannerStudio() {
           >
             {hasMedia && previewSrc ? (
               <img
+                ref={imgDomRef}
                 src={previewSrc}
                 alt="Discord banner crop preview"
                 draggable={false}
-                style={{
-                  width: `${imgWidthPct}%`,
-                  maxWidth: "none",
-                  left: `${imgLeftPct}%`,
-                  top: `${imgTopPct}%`,
-                }}
-                className="pointer-events-none absolute h-auto"
+                onLoad={() => applyImgTransformDom()}
+                style={{ maxWidth: "none", transform: "translate3d(0px, 0px, 0)" }}
+                className="pointer-events-none absolute top-0 left-0 h-auto will-change-transform"
               />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
@@ -301,23 +381,20 @@ export function DiscordBannerStudio() {
               </div>
             )}
 
-            {/* Authentic Platform Overlap Guides */}
-            {showOverlay && presetId === "profile" && (
+            {showOverlay && isProfilePreset && (
               <div className="pointer-events-none absolute inset-0">
-                {/* Circular avatar cutout + status dot bottom-left */}
                 <div className="absolute -bottom-[22%] left-[4%] h-[62%] aspect-square rounded-full border-[6px] border-[#111214] bg-[#232428]/90 shadow-lg flex items-center justify-center">
                   <span className="font-mono text-[10px] text-[#cfd6e4] mb-4">AVATAR</span>
                   <span className="absolute bottom-[16%] right-[10%] h-[22%] aspect-square rounded-full border-[3px] border-[#111214] bg-[#23a55a]" />
                 </div>
                 <div className="absolute top-2.5 right-3 rounded bg-black/70 px-2 py-0.5 font-mono text-[10px] text-[#e2e8f0]">
-                  Keep bottom-left clear
+                  Keep bottom-left 140px clear
                 </div>
               </div>
             )}
 
             {showOverlay && presetId === "server" && (
               <div className="pointer-events-none absolute inset-0">
-                {/* Server title header gradient bar */}
                 <div className="absolute inset-x-0 top-0 flex h-[24%] items-center justify-between bg-gradient-to-b from-black/80 via-black/45 to-transparent px-4">
                   <div className="flex items-center gap-2">
                     <span className="inline-block h-4 w-4 rounded bg-[#5865f2]" />
@@ -325,7 +402,6 @@ export function DiscordBannerStudio() {
                   </div>
                   <span className="text-[11px] font-medium text-white/80">▾</span>
                 </div>
-                {/* Safe-zone rectangle outline */}
                 <div className="absolute inset-x-[6%] top-[27%] bottom-[10%] rounded border border-dashed border-emerald-400/70">
                   <span className="absolute bottom-1.5 right-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
                     SAFE TEXT ZONE
@@ -336,7 +412,7 @@ export function DiscordBannerStudio() {
 
             {showOverlay && presetId === "invite" && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                <div className="w-[54%] max-w-[320px] rounded-xl border border-white/20 bg-[#2b2d31]/85 p-4 text-center backdrop-blur-xs">
+                <div className="w-[54%] max-w-[320px] rounded-xl border border-white/20 bg-[#2b2d31]/85 p-4 text-center">
                   <div className="mx-auto h-10 w-10 rounded-xl bg-[#5865f2]/90" />
                   <p className="mt-2 text-xs font-bold text-white">Server Invite Card</p>
                   <p className="text-[10px] text-[#cbd5e1]">Center gets covered by join modal</p>
@@ -352,7 +428,6 @@ export function DiscordBannerStudio() {
           </div>
         </div>
 
-        {/* Controls Sidebar */}
         <aside className="flex flex-col gap-4 border-t border-[#222740] bg-[#141724] p-4 lg:border-t-0 lg:border-l">
           <button
             id="banner-overlay-toggle"
@@ -385,7 +460,12 @@ export function DiscordBannerStudio() {
               max={2.6}
               step={0.05}
               value={zoom}
-              onChange={(e) => setZoom(Number(e.target.value))}
+              onChange={(e) => {
+                const z = Number(e.target.value);
+                zoomRef.current = z;
+                setZoom(z);
+                scheduleTransform();
+              }}
               style={{ "--slider-accent": "#5865f2" } as React.CSSProperties}
               className="studio-slider mt-2 w-full"
             />
@@ -394,30 +474,40 @@ export function DiscordBannerStudio() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="banner-pan-x" className="text-[11px] text-[#98a2b3]">
-                Pan X ({Math.round(pan.x)})
+                Pan X ({panDisplay.x})
               </label>
               <input
                 id="banner-pan-x"
                 type="range"
                 min={-100}
                 max={100}
-                value={pan.x}
-                onChange={(e) => setPan((p) => ({ ...p, x: Number(e.target.value) }))}
+                value={panDisplay.x}
+                onChange={(e) => {
+                  const x = Number(e.target.value);
+                  panRef.current = { ...panRef.current, x };
+                  setPanDisplay((p) => ({ ...p, x }));
+                  scheduleTransform();
+                }}
                 style={{ "--slider-accent": "#5865f2" } as React.CSSProperties}
                 className="studio-slider mt-1.5 w-full"
               />
             </div>
             <div>
               <label htmlFor="banner-pan-y" className="text-[11px] text-[#98a2b3]">
-                Pan Y ({Math.round(pan.y)})
+                Pan Y ({panDisplay.y})
               </label>
               <input
                 id="banner-pan-y"
                 type="range"
                 min={-100}
                 max={100}
-                value={pan.y}
-                onChange={(e) => setPan((p) => ({ ...p, y: Number(e.target.value) }))}
+                value={panDisplay.y}
+                onChange={(e) => {
+                  const y = Number(e.target.value);
+                  panRef.current = { ...panRef.current, y };
+                  setPanDisplay((p) => ({ ...p, y }));
+                  scheduleTransform();
+                }}
                 style={{ "--slider-accent": "#5865f2" } as React.CSSProperties}
                 className="studio-slider mt-1.5 w-full"
               />
@@ -427,8 +517,11 @@ export function DiscordBannerStudio() {
           <button
             type="button"
             onClick={() => {
-              setPan({ x: 0, y: 0 });
+              panRef.current = { x: 0, y: 0 };
+              zoomRef.current = 1;
+              setPanDisplay({ x: 0, y: 0 });
               setZoom(1);
+              scheduleTransform();
             }}
             className="flex items-center justify-center gap-1.5 rounded-md border border-[#2d334c] bg-[#1a1f30] py-1.5 text-xs text-[#cbd5e1] hover:bg-[#232a40]"
           >
@@ -457,7 +550,7 @@ export function DiscordBannerStudio() {
               onClick={() => void handleExport()}
               className="flex w-full items-center justify-center gap-2 rounded-md bg-[#5865f2] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#6a76ff] disabled:opacity-35"
             >
-              <Download className="h-3.5 w-3.5" />
+              {exportBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               {exportBusy ? "Rendering…" : `Export ${preset.width}×${preset.height}`}
             </button>
           </div>

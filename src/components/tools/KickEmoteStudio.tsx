@@ -7,6 +7,7 @@ import {
   Download,
   Film,
   Image as ImageIcon,
+  Loader2,
   Scissors,
   Upload,
 } from "lucide-react";
@@ -26,6 +27,12 @@ export function KickEmoteStudio() {
   const srcCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gifFramesRef = useRef<DecodedGifFrame[] | null>(null);
   const outUrlRef = useRef<string | null>(null);
+  const cropImgRef = useRef<HTMLImageElement | null>(null);
+
+  // Zero-setState drag refs (60fps GPU translate3d)
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const dragRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null);
 
   const [hasMedia, setHasMedia] = useState(false);
   const [isGif, setIsGif] = useState(false);
@@ -50,6 +57,13 @@ export function KickEmoteStudio() {
     outUrlRef.current = url;
     setOutUrl(url);
   };
+
+  useEffect(() => {
+    panRef.current = { x: panX, y: panY };
+  }, [panX, panY]);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
 
   useEffect(() => {
     return () => {
@@ -85,7 +99,6 @@ export function KickEmoteStudio() {
     try {
       const crop = computeCropBox(src);
 
-      // Build legibility preview at Kick 32px chat size
       const tiny = document.createElement("canvas");
       tiny.width = 32;
       tiny.height = 32;
@@ -130,6 +143,9 @@ export function KickEmoteStudio() {
         setOutputBlobUrl(URL.createObjectURL(blob));
         setStatus(`Ready for Kick: ${KICK_SIZE}×${KICK_SIZE} transparent PNG (${formatBytes(blob.size)}).`);
       }
+      if (cropImgRef.current) {
+        cropImgRef.current.style.transform = "translate3d(0px, 0px, 0)";
+      }
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Failed to package emote.");
     } finally {
@@ -137,11 +153,12 @@ export function KickEmoteStudio() {
     }
   }, [hasMedia, isGif, computeCropBox, gifFpsScale, gifColors]);
 
+  // 200ms debounce prevents main-thread churn while dragging sliders
   useEffect(() => {
     if (!hasMedia) return;
     const t = setTimeout(() => {
       void rebuildOutput();
-    }, 120);
+    }, 200);
     return () => clearTimeout(t);
   }, [hasMedia, rebuildOutput]);
 
@@ -155,6 +172,8 @@ export function KickEmoteStudio() {
       c.getContext("2d")!.drawImage(img, 0, 0);
       srcCanvasRef.current = c;
       gifFramesRef.current = null;
+      panRef.current = { x: 0, y: 0 };
+      zoomRef.current = 1;
       setFileName(name.replace(/\.[^.]+$/, "") || "kick-emote");
       setIsGif(false);
       setPanX(0);
@@ -178,6 +197,8 @@ export function KickEmoteStudio() {
       const decoded = await decodeGifToFrames(buf);
       gifFramesRef.current = decoded.frames;
       srcCanvasRef.current = decoded.frames[0].canvas;
+      panRef.current = { x: 0, y: 0 };
+      zoomRef.current = 1;
       setFileName(name.replace(/\.[^.]+$/, "") || "kick-animated");
       setIsGif(true);
       setPanX(0);
@@ -203,17 +224,6 @@ export function KickEmoteStudio() {
     loadStaticFromUrl(url, file.name, () => URL.revokeObjectURL(url));
   };
 
-  const handleLoadSamplePng = () => {
-    loadStaticFromUrl("/samples/emote-frog.png", "hype-frog-kick");
-  };
-
-  const handleLoadSampleGif = async () => {
-    setStatus("Loading animated sample GIF…");
-    const res = await fetch("/samples/emote-bounce.gif");
-    const buf = await res.arrayBuffer();
-    await loadGifFromBuffer(buf, "bounce-frog-kick");
-  };
-
   const budget = evaluateByteBudget(outBytes, KICK_MAX_BYTES);
 
   const handleDownload = () => {
@@ -230,7 +240,6 @@ export function KickEmoteStudio() {
       aria-label="Kick Emote Resizer Workspace"
       className="rounded-xl border border-[#223222] bg-[#101311] overflow-hidden"
     >
-      {/* Top Action Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1d2b1d] bg-[#131814] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -252,7 +261,7 @@ export function KickEmoteStudio() {
           <button
             id="kick-sample-btn"
             type="button"
-            onClick={handleLoadSamplePng}
+            onClick={() => loadStaticFromUrl("/samples/emote-frog.png", "hype-frog-kick")}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#2f6e18] bg-[#16290f] px-3 py-1.5 text-xs font-medium text-[#8bff61] hover:bg-[#1e3714]"
           >
             <ImageIcon className="h-3.5 w-3.5" />
@@ -261,7 +270,11 @@ export function KickEmoteStudio() {
           <button
             id="kick-sample-gif-btn"
             type="button"
-            onClick={() => void handleLoadSampleGif()}
+            onClick={async () => {
+              setStatus("Loading animated sample GIF…");
+              const res = await fetch("/samples/emote-bounce.gif");
+              await loadGifFromBuffer(await res.arrayBuffer(), "bounce-frog-kick");
+            }}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#2b3c2d] bg-[#161c17] px-3 py-1.5 text-xs font-medium text-[#cbd5e1] hover:bg-[#202921]"
           >
             <Film className="h-3.5 w-3.5 text-[#53fc18]" />
@@ -274,9 +287,7 @@ export function KickEmoteStudio() {
         </span>
       </div>
 
-      {/* Main Layout: 1:1 Crop Preview + Live Kick Chat Simulator + Controls */}
       <div className="grid grid-cols-1 xl:grid-cols-[1.05fr_0.95fr_300px]">
-        {/* Left: 500x500 Square Output Canvas */}
         <div
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -290,26 +301,68 @@ export function KickEmoteStudio() {
               <Scissors className="mx-auto h-7 w-7 text-[#53fc18]" />
               <p className="mt-3 text-sm font-medium text-white">Drop an emote or badge</p>
               <p className="mt-1 text-xs text-[#98a2b3]">
-                Accepts PNG, WebP, JPG, or animated GIF. Auto-crops transparent borders.
+                Accepts PNG, WebP, JPG, or animated GIF. Auto-crops transparent borders and lets you drag-recenter at 60fps.
               </p>
             </div>
           ) : (
             <>
-              <div className="relative h-[260px] w-[260px] overflow-hidden rounded-lg border border-[#32542b] checker-bg shadow-xl">
+              <div
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  dragRef.current = {
+                    sx: e.clientX,
+                    sy: e.clientY,
+                    px: panRef.current.x,
+                    py: panRef.current.y,
+                  };
+                }}
+                onPointerMove={(e) => {
+                  if (!dragRef.current || !cropImgRef.current) return;
+                  const dx = e.clientX - dragRef.current.sx;
+                  const dy = e.clientY - dragRef.current.sy;
+                  cropImgRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+                  panRef.current = {
+                    x: Math.max(-50, Math.min(50, Math.round(dragRef.current.px + (dx / 260) * 100))),
+                    y: Math.max(-50, Math.min(50, Math.round(dragRef.current.py + (dy / 260) * 100))),
+                  };
+                }}
+                onPointerUp={() => {
+                  if (dragRef.current) {
+                    setPanX(panRef.current.x);
+                    setPanY(panRef.current.y);
+                  }
+                  dragRef.current = null;
+                }}
+                onPointerCancel={() => {
+                  dragRef.current = null;
+                  if (cropImgRef.current) cropImgRef.current.style.transform = "translate3d(0px, 0px, 0)";
+                }}
+                title="Drag to reposition crop"
+                className="relative h-[260px] w-[260px] overflow-hidden rounded-lg border border-[#32542b] checker-bg shadow-xl cursor-grab active:cursor-grabbing touch-none select-none"
+              >
                 {outUrl && (
                   <img
+                    ref={cropImgRef}
                     id="kick-preview-img"
                     src={outUrl}
+                    draggable={false}
                     alt="Kick 500x500 resized emote preview"
-                    className="h-full w-full object-contain"
+                    className="h-full w-full object-contain pointer-events-none will-change-transform"
                   />
+                )}
+                {processing && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 backdrop-blur-[1px]">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#53fc18]" />
+                    <span className="font-mono text-[10px] text-[#8bff61]">
+                      {isGif ? "Encoding GIF…" : "Rendering…"}
+                    </span>
+                  </div>
                 )}
                 <span className="absolute bottom-2 left-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] text-[#8bff61]">
                   500×500 {isGif ? `GIF · ${frameCount}f` : "PNG"}
                 </span>
               </div>
 
-              {/* Kick 1MB File Size Gauge */}
               <div className="w-full max-w-[280px] rounded-lg border border-[#243424] bg-[#0f1410] p-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 font-medium text-[#e2e8f0]">
@@ -348,14 +401,14 @@ export function KickEmoteStudio() {
           )}
         </div>
 
-        {/* Center: Live Kick Dark-Mode Chat Simulator */}
+        {/* Center: Live Kick Dark-Mode Chat & Multi-Scale Preview */}
         <div className="border-t border-[#1d2b1d] bg-[#0b0e0f] p-5 xl:border-t-0 xl:border-l">
           <div className="flex items-center justify-between border-b border-[#1c2326] pb-2.5">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#cfd6e4]">
               Live Kick Chat Simulator
             </span>
             <span className="rounded bg-[#152414] px-2 py-0.5 font-mono text-[10px] text-[#53fc18]">
-              28–32px
+              32 / 64 / 128px
             </span>
           </div>
 
@@ -389,29 +442,28 @@ export function KickEmoteStudio() {
               )}
             </div>
 
-            <div className="flex items-center justify-between border-t border-[#1b2226] pt-3">
-              <span className="text-[11px] text-[#8d96a8]">Actual emote slot scale:</span>
-              <div className="flex items-end gap-3">
-                <div className="flex flex-col items-center gap-1">
-                  <div className="flex h-10 w-10 items-center justify-center rounded border border-[#222c30] bg-[#14181b]">
-                    {outUrl ? (
-                      <img src={outUrl} alt="32px preview" className="h-8 w-8 object-contain" />
-                    ) : (
-                      <span className="h-4 w-4 rounded bg-[#2a3338]" />
-                    )}
+            <div className="border-t border-[#1b2226] pt-3">
+              <span className="text-[11px] text-[#8d96a8]">Kick auto-scaled display strip:</span>
+              <div className="mt-2.5 flex items-end gap-4">
+                {[128, 64, 32].map((sz) => (
+                  <div key={sz} className="flex flex-col items-center gap-1">
+                    <div
+                      style={{ width: Math.min(82, sz), height: Math.min(82, sz) }}
+                      className="flex items-center justify-center rounded border border-[#222c30] bg-[#14181b] p-1"
+                    >
+                      {outUrl ? (
+                        <img
+                          src={outUrl}
+                          alt={`${sz}px preview`}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <span className="h-4 w-4 rounded bg-[#2a3338]" />
+                      )}
+                    </div>
+                    <span className="font-mono text-[10px] text-[#7c8699]">{sz}px</span>
                   </div>
-                  <span className="font-mono text-[10px] text-[#7c8699]">32px</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                  <div className="flex h-9 w-9 items-center justify-center rounded border border-[#222c30] bg-[#14181b]">
-                    {outUrl ? (
-                      <img src={outUrl} alt="28px preview" className="h-7 w-7 object-contain" />
-                    ) : (
-                      <span className="h-3.5 w-3.5 rounded bg-[#2a3338]" />
-                    )}
-                  </div>
-                  <span className="font-mono text-[10px] text-[#7c8699]">28px</span>
-                </div>
+                ))}
               </div>
             </div>
           </div>
@@ -431,7 +483,6 @@ export function KickEmoteStudio() {
           )}
         </div>
 
-        {/* Right Controls Column */}
         <aside className="flex flex-col gap-4 border-t border-[#1d2b1d] bg-[#121713] p-4 xl:border-t-0 xl:border-l">
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#263827] bg-[#171f18] px-3 py-2.5">
             <div>
@@ -572,7 +623,7 @@ export function KickEmoteStudio() {
             onClick={handleDownload}
             className="mt-auto flex w-full items-center justify-center gap-2 rounded-md bg-[#53fc18] px-4 py-2.5 text-xs font-bold text-[#091107] transition-colors hover:bg-[#70ff3c] disabled:opacity-35"
           >
-            <Download className="h-3.5 w-3.5" />
+            {processing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             {processing ? "Encoding…" : `Download 500×500 ${isGif ? "GIF" : "PNG"}`}
           </button>
         </aside>

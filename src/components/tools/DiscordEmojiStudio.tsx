@@ -7,6 +7,7 @@ import {
   Download,
   Film,
   Image as ImageIcon,
+  Loader2,
   Upload,
   Wand2,
 } from "lucide-react";
@@ -146,7 +147,7 @@ export function DiscordEmojiStudio() {
     if (!hasMedia) return;
     const t = setTimeout(() => {
       void renderAsset();
-    }, 110);
+    }, 200);
     return () => clearTimeout(t);
   }, [hasMedia, renderAsset]);
 
@@ -574,7 +575,11 @@ export function DiscordEmojiStudio() {
             onClick={handleDownload}
             className="mt-auto flex w-full items-center justify-center gap-2 rounded-md bg-[#5865f2] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#6a76ff] disabled:opacity-35"
           >
-            <Download className="h-3.5 w-3.5" />
+            {processing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
             {processing ? "Compressing…" : `Download ${spec.size}×${spec.size} ${isGif ? "GIF" : "PNG"}`}
           </button>
         </aside>
