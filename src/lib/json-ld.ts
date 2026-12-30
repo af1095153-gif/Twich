@@ -111,3 +111,48 @@ export function buildFaqSchema(faqs: FaqItem[]) {
     })),
   };
 }
+
+export function buildAboutPageSchema(opts: {
+  name: string;
+  description: string;
+  path: string;
+}) {
+  const url = opts.path === "/" ? `${SITE_URL}/` : `${SITE_URL}${opts.path}`;
+  return {
+    "@context": "https://schema.org",
+    "@type": "AboutPage",
+    name: opts.name,
+    description: opts.description,
+    url,
+    isPartOf: {
+      "@type": "WebSite",
+      name: SITE_NAME,
+      url: `${SITE_URL}/`,
+    },
+    about: {
+      "@type": "Person",
+      name: "Ahmad Faraz",
+      url,
+    },
+  };
+}
+
+export function buildPersonSchema() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    name: "Ahmad Faraz",
+    jobTitle: "Independent Web Developer & Technical SEO Builder",
+    description:
+      "Independent web developer building fast, privacy-first, 100% client-side browser utilities for gamers, streamers, and digital creators.",
+    url: `${SITE_URL}/about`,
+    sameAs: ["https://www.linkedin.com/in/ahmadfaraz-ai", "https://kikpin.me"],
+    knowsAbout: [
+      "Web Development",
+      "Next.js",
+      "HTML5 Canvas",
+      "Technical SEO",
+      "Creator Tools",
+    ],
+  };
+}

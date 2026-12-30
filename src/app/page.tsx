@@ -11,6 +11,7 @@ import {
 import { JsonLdScript } from "@/components/JsonLdScript";
 import { InpainterStudio } from "@/components/tools/InpainterStudio";
 import { RelatedTools } from "@/components/RelatedTools";
+import { CreatorStrip } from "@/components/CreatorStrip";
 
 const TITLE = "Free Online Inpainting Tool — Remove Objects Privately";
 const DESCRIPTION =
@@ -294,6 +295,7 @@ export default function HomePage() {
       </div>
 
       <RelatedTools currentHref="/" />
+      <CreatorStrip />
     </div>
   );
 }

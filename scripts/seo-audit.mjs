@@ -217,8 +217,40 @@ async function run() {
       console.log(
         `  [200 OK] ${routePath} | title=${title.length}c | desc=${desc.length}c | words=${wordCount} | faqs=${faqCount} | schemas=[${[...schemaTypes].join(",")}]`
       );
-    } else {
+    }
+
+    if (routePath === "/about") {
+      for (const reqType of ["AboutPage", "Person", "BreadcrumbList"]) {
+        if (!schemaTypes.has(reqType)) {
+          console.error(`ERROR: /about missing required schema "${reqType}"`);
+          errors++;
+        }
+      }
+      console.log(
+        `  [200 OK] ${routePath} | title=${title.length}c | desc=${desc.length}c | schemas=[${[...schemaTypes].join(",")}]`
+      );
+    } else if (!TOOL_PATHS.includes(routePath)) {
       console.log(`  [200 OK] ${routePath} | title=${title.length}c | desc=${desc.length}c`);
+    }
+
+    if (routePath === "/" || routePath === "/about") {
+      const kikpinTags = [...html.matchAll(/<a\b[^>]*href="https:\/\/kikpin\.me"[^>]*>/gi)].map(
+        (m) => m[0]
+      );
+      if (kikpinTags.length === 0) {
+        console.error(`ERROR: No raw HTML link to https://kikpin.me found on ${routePath}`);
+        errors++;
+      }
+      for (const tag of kikpinTags) {
+        if (/\b(nofollow|ugc|sponsored)\b/i.test(tag)) {
+          console.error(`ERROR: Disallowed rel attribute on ${routePath} kikpin.me link: ${tag}`);
+          errors++;
+        }
+        if (!/rel="noopener"/i.test(tag)) {
+          console.error(`ERROR: Expected rel="noopener" on ${routePath} kikpin.me link: ${tag}`);
+          errors++;
+        }
+      }
     }
 
     for (const m of html.matchAll(/href="(\/[^"#?]*)"/g)) {
