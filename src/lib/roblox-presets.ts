@@ -2,7 +2,6 @@ import {
   ROBLOX_HEIGHT,
   ROBLOX_UV_RECTS,
   ROBLOX_WIDTH,
-  clipToUvIslands,
   type RobloxGarment,
 } from "./roblox-uv";
 
@@ -14,13 +13,15 @@ export type CollarPreset = "none" | "crew" | "vneck";
 
 function clipCanvas(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const img = ctx.getImageData(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
-  const clipped = clipToUvIslands(img.data, ROBLOX_WIDTH, ROBLOX_HEIGHT);
-  ctx.putImageData(
-    new ImageData(new Uint8ClampedArray(clipped), ROBLOX_WIDTH, ROBLOX_HEIGHT),
-    0,
-    0
-  );
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  for (const r of ROBLOX_UV_RECTS) {
+    ctx.rect(r.x, r.y, r.w, r.h);
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 function fillRectPattern(

@@ -19,6 +19,7 @@ const REDIRECT_PATHS = [
   { from: "/editor", to: "/" },
   { from: "/app", to: "/" },
   { from: "/inpaint", to: "/" },
+  { from: "/paint", to: "/" },
   { from: "/remove", to: "/" },
   { from: "/kick", to: "/kick-emote-resizer" },
   { from: "/twitch", to: "/twitch-emote-resizer" },

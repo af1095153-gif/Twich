@@ -12,9 +12,9 @@ import { JsonLdScript } from "@/components/JsonLdScript";
 import { DiscordBannerStudio } from "@/components/tools/DiscordBannerStudio";
 import { RelatedTools } from "@/components/RelatedTools";
 
-const TITLE = "Discord Banner Resizer — 960x540 & 600x240 Safe Studio";
+const TITLE = "Discord Banner Resizer — 600×240 & 960×540 Safe Zone Crop";
 const DESCRIPTION =
-  "Frame Discord server banners (960x540), Nitro profile banners (600x240), and invite splashes (1920x1080) with avatar and title overlap guides.";
+  "Crop Discord banner size presets (600×240 Nitro profile, 680×240 global, 960×540 server, 1920×1080 invite) with live avatar and title overlap guides.";
 
 export const metadata = buildPageMetadata({
   title: TITLE,
@@ -88,7 +88,7 @@ export default function DiscordBannerPage() {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
       <JsonLdScript
         data={buildWebAppSchema({
-          name: "Discord Banner Safe-Zone Resizer",
+          name: "Discord Banner Resizer & Safe Zone Cropper",
           path: "/discord-banner-resizer",
           description: DESCRIPTION,
           featureList: [
@@ -126,7 +126,7 @@ export default function DiscordBannerPage() {
 
       <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Discord Banner Resizer with Live Safe-Zone Overlays
+          Discord Banner Resizer &amp; Safe Zone Cropper
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#a6adc4]">
           Stop losing faces behind profile avatars or severing logos underneath channel header

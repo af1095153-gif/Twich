@@ -180,3 +180,88 @@ describe("Roblox 585×559 UV Mask & Validator", () => {
     expect(rep.readyToUpload).toBe(false);
   });
 });
+
+import {
+  MIN_LAYER_SIZE,
+  PLACEMENT_PRESETS,
+  fitInsidePanel,
+  getCornerWorld,
+  oppositeCorner,
+  resizeFromCornerAnchored,
+  snapAngleRad,
+  type ResizeCorner,
+} from "@/lib/roblox-transform";
+
+describe("Separable Dilation & Roblox Anchored Transform Math", () => {
+  it("separable dilateMask matches exact square footprint for radius 2 on 9x9 grid", () => {
+    const mask = new Uint8Array(81);
+    mask[4 * 9 + 4] = 1; // center
+    const d2 = dilateMask(mask, 9, 9, 2);
+    const sum = d2.reduce((acc, v) => acc + v, 0);
+    expect(sum).toBe(25); // (2*2+1)^2
+    expect(d2[2 * 9 + 2]).toBe(1);
+    expect(d2[1 * 9 + 4]).toBe(0);
+  });
+
+  it("keeps opposite corner firmly anchored across all 4 corners even when rotated", () => {
+    const start = { x: 295, y: 138, w: 100, h: 60, rotation: (35 * Math.PI) / 180 };
+    const corners: ResizeCorner[] = ["nw", "ne", "se", "sw"];
+    for (const corner of corners) {
+      const opp = oppositeCorner(corner);
+      const beforeAnchor = getCornerWorld(start, opp);
+      const dragged = getCornerWorld(start, corner);
+      const resized = resizeFromCornerAnchored({
+        start,
+        corner,
+        pointerX: dragged.x + (corner.includes("e") ? 40 : -40),
+        pointerY: dragged.y + (corner.includes("s") ? 30 : -30),
+        lockAspect: true,
+      });
+      const afterAnchor = getCornerWorld(resized, opp);
+      expect(afterAnchor.x).toBeCloseTo(beforeAnchor.x, 4);
+      expect(afterAnchor.y).toBeCloseTo(beforeAnchor.y, 4);
+      // Aspect ratio stays locked
+      expect(resized.w / resized.h).toBeCloseTo(start.w / start.h, 3);
+    }
+  });
+
+  it("clamps dragged corners to >= 12px and supports unlocked free stretch", () => {
+    const start = { x: 200, y: 200, w: 80, h: 80, rotation: 0 };
+    const se = getCornerWorld(start, "se");
+    // Pull wildly past opposite nw corner
+    const tiny = resizeFromCornerAnchored({
+      start,
+      corner: "se",
+      pointerX: se.x - 300,
+      pointerY: se.y - 300,
+      lockAspect: true,
+    });
+    expect(tiny.w).toBeGreaterThanOrEqual(MIN_LAYER_SIZE);
+    expect(tiny.h).toBeGreaterThanOrEqual(MIN_LAYER_SIZE);
+
+    const stretched = resizeFromCornerAnchored({
+      start,
+      corner: "se",
+      pointerX: se.x + 120,
+      pointerY: se.y + 10,
+      lockAspect: false,
+    });
+    expect(stretched.w).toBeGreaterThan(stretched.h);
+    const nwBefore = getCornerWorld(start, "nw");
+    const nwAfter = getCornerWorld(stretched, "nw");
+    expect(nwAfter.x).toBeCloseTo(nwBefore.x, 4);
+    expect(nwAfter.y).toBeCloseTo(nwBefore.y, 4);
+  });
+
+  it("snaps angles to 15° increments and fits decals inside Center Front Torso preset", () => {
+    const snapped = snapAngleRad((21 * Math.PI) / 180, 15);
+    expect((snapped * 180) / Math.PI).toBeCloseTo(15, 4);
+
+    const front = PLACEMENT_PRESETS.find((p) => p.id === "frontTorso")!;
+    const fit = fitInsidePanel(200, 100, front);
+    expect(fit.x).toBe(295);
+    expect(fit.y).toBe(138);
+    expect(fit.w).toBe(108);
+    expect(fit.h).toBe(54);
+  });
+});

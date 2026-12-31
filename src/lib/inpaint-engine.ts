@@ -87,32 +87,43 @@ export function dilateMask(
   height: number,
   px = 1
 ): Uint8Array {
-  if (px <= 0) return mask.slice();
+  if (px <= 0 || width <= 0 || height <= 0) return mask.slice();
+  const horiz = new Uint8Array(mask.length);
   const out = new Uint8Array(mask.length);
+
+  // Pass 1: Horizontal sliding window O(W*H)
   for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - px);
-    const y1 = Math.min(height - 1, y + px);
+    const row = y * width;
+    let count = 0;
+    const initEnd = Math.min(width - 1, px);
+    for (let x = 0; x <= initEnd; x++) {
+      if (mask[row + x] > 0) count++;
+    }
     for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      if (mask[i] > 0) {
-        out[i] = 1;
-        continue;
-      }
-      const x0 = Math.max(0, x - px);
-      const x1 = Math.min(width - 1, x + px);
-      let hit = false;
-      for (let ny = y0; ny <= y1 && !hit; ny++) {
-        const row = ny * width;
-        for (let nx = x0; nx <= x1; nx++) {
-          if (mask[row + nx] > 0) {
-            hit = true;
-            break;
-          }
-        }
-      }
-      if (hit) out[i] = 1;
+      if (count > 0) horiz[row + x] = 1;
+      const removeX = x - px;
+      const addX = x + px + 1;
+      if (removeX >= 0 && mask[row + removeX] > 0) count--;
+      if (addX < width && mask[row + addX] > 0) count++;
     }
   }
+
+  // Pass 2: Vertical sliding window O(W*H)
+  for (let x = 0; x < width; x++) {
+    let count = 0;
+    const initEnd = Math.min(height - 1, px);
+    for (let y = 0; y <= initEnd; y++) {
+      if (horiz[y * width + x] > 0) count++;
+    }
+    for (let y = 0; y < height; y++) {
+      if (count > 0) out[y * width + x] = 1;
+      const removeY = y - px;
+      const addY = y + px + 1;
+      if (removeY >= 0 && horiz[removeY * width + x] > 0) count--;
+      if (addY < height && horiz[addY * width + x] > 0) count++;
+    }
+  }
+
   return out;
 }
 
@@ -149,14 +160,6 @@ function solveEikonal(
 }
 
 /**
- * Computes gray intensity for gradient-guided directional weighting.
- */
-function lumAt(data: Uint8ClampedArray, idx: number): number {
-  const o = idx * 4;
-  return data[o] * 0.299 + data[o + 1] * 0.587 + data[o + 2] * 0.114;
-}
-
-/**
  * Telea Fast-Marching inpainting on RGBA pixel buffer.
  * Returns a new Uint8ClampedArray with all masked pixels seamlessly reconstructed.
  */
@@ -179,9 +182,12 @@ export function inpaintRegion(
   const out = new Uint8ClampedArray(sourceData);
   const flags = new Uint8Array(total);
   const dist = new Float32Array(total);
+  const lum = new Float32Array(total);
 
   let maskedCount = 0;
   for (let i = 0; i < total; i++) {
+    const o = i * 4;
+    lum[i] = out[o] * 0.299 + out[o + 1] * 0.587 + out[o + 2] * 0.114;
     if (rawMask[i] > 0) {
       flags[i] = INSIDE;
       dist[i] = 1e6;
@@ -269,53 +275,57 @@ export function inpaintRegion(
     let sumA = 0;
     let sumW = 0;
 
-    const yStart = Math.max(0, py - radius);
-    const yEnd = Math.min(height - 1, py + radius);
-    const xStart = Math.max(0, px - radius);
-    const xEnd = Math.min(width - 1, px + radius);
+    const yStart = py - radius > 0 ? py - radius : 0;
+    const yEnd = py + radius < height - 1 ? py + radius : height - 1;
+    const xStart = px - radius > 0 ? px - radius : 0;
+    const xEnd = px + radius < width - 1 ? px + radius : width - 1;
+    const curDist = dist[idx];
 
     for (let ny = yStart; ny <= yEnd; ny++) {
       const dy = py - ny;
+      const dy2 = dy * dy;
       const row = ny * width;
+      const interiorY = ny > 0 && ny < height - 1;
       for (let nx = xStart; nx <= xEnd; nx++) {
         const dx = px - nx;
-        const d2 = dx * dx + dy * dy;
+        const d2 = dx * dx + dy2;
         if (d2 === 0 || d2 > r2) continue;
 
         const nIdx = row + nx;
         if (flags[nIdx] !== KNOWN) continue;
 
         const len = Math.sqrt(d2);
-        const rx = dx / len;
-        const ry = dy / len;
+        const invLen = 1 / len;
+        const rx = dx * invLen;
+        const ry = dy * invLen;
 
         // Directional factor aligned with normal
         const dir = Math.abs(rx * gxDist + ry * gyDist);
         const dirWeight = dir > 0.05 ? dir : 0.05;
 
         // Geometric falloff
-        const dstWeight = 1 / (d2 * len);
+        const dstWeight = invLen / d2;
 
         // Level-set weight favoring pixels at similar distance from the contour
-        const levWeight = 1 / (1 + Math.abs(dist[idx] - dist[nIdx]));
+        const dDiff = curDist - dist[nIdx];
+        const levWeight = 1 / (1 + (dDiff < 0 ? -dDiff : dDiff));
 
-        // Isophote alignment bonus from known neighbor image gradient
+        // Isophote alignment bonus from cached luminance gradient
         let isoBonus = 1;
         if (
+          interiorY &&
           nx > 0 &&
           nx < width - 1 &&
-          ny > 0 &&
-          ny < height - 1 &&
           flags[nIdx - 1] === KNOWN &&
           flags[nIdx + 1] === KNOWN &&
           flags[nIdx - width] === KNOWN &&
           flags[nIdx + width] === KNOWN
         ) {
-          const ix = -(lumAt(out, nIdx + width) - lumAt(out, nIdx - width)) * 0.5;
-          const iy = (lumAt(out, nIdx + 1) - lumAt(out, nIdx - 1)) * 0.5;
-          const isoMag = Math.hypot(ix, iy);
-          if (isoMag > 1) {
-            const align = Math.abs((rx * ix + ry * iy) / isoMag);
+          const ix = -(lum[nIdx + width] - lum[nIdx - width]) * 0.5;
+          const iy = (lum[nIdx + 1] - lum[nIdx - 1]) * 0.5;
+          const isoMag2 = ix * ix + iy * iy;
+          if (isoMag2 > 1) {
+            const align = Math.abs((rx * ix + ry * iy) / Math.sqrt(isoMag2));
             isoBonus = 0.75 + align * 1.1;
           }
         }
@@ -333,25 +343,50 @@ export function inpaintRegion(
     if (sumW > 0) {
       const o = idx * 4;
       const noise = grain(px, py);
-      out[o] = Math.max(0, Math.min(255, Math.round(sumR / sumW + noise)));
-      out[o + 1] = Math.max(0, Math.min(255, Math.round(sumG / sumW + noise)));
-      out[o + 2] = Math.max(0, Math.min(255, Math.round(sumB / sumW + noise)));
-      out[o + 3] = Math.max(0, Math.min(255, Math.round(sumA / sumW)));
+      const r = Math.max(0, Math.min(255, Math.round(sumR / sumW + noise)));
+      const g = Math.max(0, Math.min(255, Math.round(sumG / sumW + noise)));
+      const b = Math.max(0, Math.min(255, Math.round(sumB / sumW + noise)));
+      const a = Math.max(0, Math.min(255, Math.round(sumA / sumW)));
+      out[o] = r;
+      out[o + 1] = g;
+      out[o + 2] = b;
+      out[o + 3] = a;
+      lum[idx] = r * 0.299 + g * 0.587 + b * 0.114;
     }
 
-    // Expand narrow band to 4-connected INSIDE neighbors
-    const neighbors = [
-      [px - 1, py],
-      [px + 1, py],
-      [px, py - 1],
-      [px, py + 1],
-    ];
-    for (const [nx, ny] of neighbors) {
-      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
-      const nIdx = ny * width + nx;
+    // Inline 4-connected INSIDE neighbor expansion (zero heap allocation)
+    if (px > 0) {
+      const nIdx = idx - 1;
       if (flags[nIdx] === INSIDE) {
         flags[nIdx] = BAND;
-        const nd = solveEikonal(dist, flags, width, height, nx, ny);
+        const nd = solveEikonal(dist, flags, width, height, px - 1, py);
+        dist[nIdx] = nd;
+        heap.push(nIdx, nd);
+      }
+    }
+    if (px < width - 1) {
+      const nIdx = idx + 1;
+      if (flags[nIdx] === INSIDE) {
+        flags[nIdx] = BAND;
+        const nd = solveEikonal(dist, flags, width, height, px + 1, py);
+        dist[nIdx] = nd;
+        heap.push(nIdx, nd);
+      }
+    }
+    if (py > 0) {
+      const nIdx = idx - width;
+      if (flags[nIdx] === INSIDE) {
+        flags[nIdx] = BAND;
+        const nd = solveEikonal(dist, flags, width, height, px, py - 1);
+        dist[nIdx] = nd;
+        heap.push(nIdx, nd);
+      }
+    }
+    if (py < height - 1) {
+      const nIdx = idx + width;
+      if (flags[nIdx] === INSIDE) {
+        flags[nIdx] = BAND;
+        const nd = solveEikonal(dist, flags, width, height, px, py + 1);
         dist[nIdx] = nd;
         heap.push(nIdx, nd);
       }

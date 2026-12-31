@@ -274,11 +274,11 @@ export function DiscordEmojiStudio() {
   return (
     <section
       aria-label="Discord Emoji and Sticker Compressor Workspace"
-      className="rounded-xl border border-[#282d47] bg-[#10121a] overflow-hidden"
+      className="rounded-xl border border-[#282d47] bg-[#10121a] overflow-x-clip"
     >
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222740] bg-[#151824] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Sticky Quick-Action Toolbar */}
+      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-[#222740] bg-[#151824] px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-1.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -290,7 +290,7 @@ export function DiscordEmojiStudio() {
             id="discord-emoji-upload-btn"
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#343b5c] bg-[#1e2336] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#272e47]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#343b5c] bg-[#1e2336] px-3.5 text-xs font-medium text-white hover:bg-[#272e47]"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload Emoji / GIF
@@ -302,7 +302,7 @@ export function DiscordEmojiStudio() {
               const r = await fetch("/samples/emote-bounce.gif");
               await loadGif(await r.arrayBuffer(), "bounce-frog");
             }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/20 px-3 py-1.5 text-xs font-medium text-[#c9cfff] hover:bg-[#5865f2]/30"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/20 px-3.5 text-xs font-medium text-[#c9cfff] hover:bg-[#5865f2]/30"
           >
             <Film className="h-3.5 w-3.5" />
             Load Sample Image (GIF)
@@ -310,34 +310,45 @@ export function DiscordEmojiStudio() {
           <button
             type="button"
             onClick={() => loadStatic("/samples/emote-frog.png", "frog-static")}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#2f354e] bg-[#191d2b] px-3 py-1.5 text-xs text-[#cbd5e1] hover:bg-[#23293d]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#2f354e] bg-[#191d2b] px-3 text-xs text-[#cbd5e1] hover:bg-[#23293d]"
           >
             <ImageIcon className="h-3.5 w-3.5 text-[#818cf8]" />
             Sample PNG
           </button>
         </div>
 
-        {/* Emoji vs Sticker */}
-        <div className="inline-flex rounded-md border border-[#2e3452] bg-[#0f1119] p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Emoji vs Sticker */}
+          <div className="inline-flex rounded-md border border-[#2e3452] bg-[#0f1119] p-0.5">
+            <button
+              id="discord-mode-emoji"
+              type="button"
+              onClick={() => setMode("emoji")}
+              className={`min-h-[40px] rounded px-3 text-xs font-medium ${
+                mode === "emoji" ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
+              }`}
+            >
+              Emoji · 128px
+            </button>
+            <button
+              id="discord-mode-sticker"
+              type="button"
+              onClick={() => setMode("sticker")}
+              className={`min-h-[40px] rounded px-3 text-xs font-medium ${
+                mode === "sticker" ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
+              }`}
+            >
+              Sticker · 320px
+            </button>
+          </div>
           <button
-            id="discord-mode-emoji"
             type="button"
-            onClick={() => setMode("emoji")}
-            className={`rounded px-3 py-1 text-xs font-medium ${
-              mode === "emoji" ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
-            }`}
+            disabled={!outUrl || processing}
+            onClick={handleDownload}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#5865f2] px-3.5 text-xs font-semibold text-white hover:bg-[#6a76ff] disabled:opacity-35"
           >
-            Emoji · 128px / 256KB
-          </button>
-          <button
-            id="discord-mode-sticker"
-            type="button"
-            onClick={() => setMode("sticker")}
-            className={`rounded px-3 py-1 text-xs font-medium ${
-              mode === "sticker" ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
-            }`}
-          >
-            Sticker · 320px / 512KB
+            <Download className="h-3.5 w-3.5" />
+            Export
           </button>
         </div>
       </div>
@@ -442,6 +453,8 @@ export function DiscordEmojiStudio() {
                         <img
                           id="discord-emoji-jumbo"
                           src={outUrl}
+                          width={mode === "sticker" ? 56 : 48}
+                          height={mode === "sticker" ? 56 : 48}
                           alt="Jumbo 48px Discord emoji preview"
                           className={`object-contain ${mode === "sticker" ? "h-14 w-14" : "h-12 w-12"} ${pixelArt ? "pixelated" : ""}`}
                         />
@@ -463,7 +476,7 @@ export function DiscordEmojiStudio() {
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${tClass.pillActive}`}>
                       {outUrl ? (
-                        <img src={outUrl} alt="16px reaction icon" className="h-4 w-4 object-contain" />
+                        <img src={outUrl} width={16} height={16} alt="Discord 16px reaction icon" className="h-4 w-4 object-contain" />
                       ) : (
                         <span className="h-3.5 w-3.5 rounded-sm bg-[#5865f2]" />
                       )}
@@ -539,7 +552,7 @@ export function DiscordEmojiStudio() {
                 type="button"
                 disabled={processing}
                 onClick={() => void handleAutoFit()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/18 px-3 py-2 text-xs font-semibold text-[#d3d8ff] hover:bg-[#5865f2]/30 disabled:opacity-40"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/18 px-3 text-xs font-semibold text-[#d3d8ff] hover:bg-[#5865f2]/30 disabled:opacity-40"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 Auto-Fit Under {spec.limitLabel}
@@ -548,7 +561,7 @@ export function DiscordEmojiStudio() {
           )}
 
           <div className="space-y-2.5 border-t border-[#222740] pt-3">
-            <label className="flex cursor-pointer items-center justify-between rounded-md border border-[#2a304a] bg-[#1a1f30] px-3 py-2 text-xs">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-md border border-[#2a304a] bg-[#1a1f30] px-3 py-2 text-xs">
               <span className="text-[#e2e8f0]">Auto-Trim Empty Alpha</span>
               <input
                 type="checkbox"
@@ -557,7 +570,7 @@ export function DiscordEmojiStudio() {
                 className="h-4 w-4 accent-[#5865f2]"
               />
             </label>
-            <label className="flex cursor-pointer items-center justify-between rounded-md border border-[#2a304a] bg-[#1a1f30] px-3 py-2 text-xs">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-md border border-[#2a304a] bg-[#1a1f30] px-3 py-2 text-xs">
               <span className="text-[#e2e8f0]">Pixel-Art Crisp Scaling</span>
               <input
                 type="checkbox"
@@ -573,7 +586,7 @@ export function DiscordEmojiStudio() {
             type="button"
             disabled={!outUrl || processing}
             onClick={handleDownload}
-            className="mt-auto flex w-full items-center justify-center gap-2 rounded-md bg-[#5865f2] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#6a76ff] disabled:opacity-35"
+            className="mt-auto flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-[#5865f2] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#6a76ff] disabled:opacity-35"
           >
             {processing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -585,7 +598,7 @@ export function DiscordEmojiStudio() {
         </aside>
       </div>
 
-      <div className="border-t border-[#222740] bg-[#0c0e15] px-4 py-2 text-[11px] text-[#98a2b3]">
+      <div className="rounded-b-xl border-t border-[#222740] bg-[#0c0e15] px-4 py-2 text-[11px] text-[#98a2b3]">
         <span id="discord-emoji-status">{status}</span>
       </div>
     </section>

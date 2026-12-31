@@ -9,13 +9,13 @@ import {
   type HowToStep,
 } from "@/lib/json-ld";
 import { JsonLdScript } from "@/components/JsonLdScript";
-import { InpainterStudio } from "@/components/tools/InpainterStudio";
+import { InpainterStudioLoader } from "@/components/tools/InpainterStudioLoader";
 import { RelatedTools } from "@/components/RelatedTools";
 import { CreatorStrip } from "@/components/CreatorStrip";
 
-const TITLE = "Free Online Inpainting Tool — Remove Objects Privately";
+const TITLE = "Magic Eraser & Object Remover — Free Online Image Inpainter";
 const DESCRIPTION =
-  "Remove objects, text, wires, and blemishes directly in your browser. Zero uploads, Telea fast-marching worker, and instant before/after split preview.";
+  "Free browser magic eraser and object remover to clean photos with zero uploads. Paint a mask, run the local worker inpainter, and save PNG or WebP.";
 
 export const metadata = buildPageMetadata({
   title: TITLE,
@@ -91,11 +91,11 @@ export default function HomePage() {
       <JsonLdScript data={buildOrganizationSchema()} />
       <JsonLdScript
         data={buildWebAppSchema({
-          name: "Inpainter — Free Browser Image Inpainter",
+          name: "Magic Eraser & Object Remover — Free Image Inpainter",
           path: "/",
           description: DESCRIPTION,
           featureList: [
-            "Telea Fast-Marching Web Worker engine",
+            "Telea Fast-Marching Web Worker engine with Cancel control",
             "GPU-accelerated live circular brush cursor ring",
             "Hold-to-Compare button and draggable split slider",
             "20-step Ctrl+Z / Ctrl+Y undo and redo history",
@@ -119,7 +119,7 @@ export default function HomePage() {
       <div className="mb-5 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-            Free Online Inpainting Tool &amp; Object Eraser
+            Free Magic Eraser &amp; Image Inpainter
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#a1a9ba]">
             Brush away distracting objects, date stamps, cables, or photobombers right inside your
@@ -138,7 +138,7 @@ export default function HomePage() {
       </div>
 
       {/* Hero Interactive Workspace */}
-      <InpainterStudio />
+      <InpainterStudioLoader />
 
       {/* Deep SEO Guide (800-1200 unique words) */}
       <div className="mt-14 space-y-12">

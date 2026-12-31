@@ -11,11 +11,11 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#222633] bg-[#0c0d10]/92 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-[#222633] bg-[#0c0d10]">
       <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
         <Link
           href="/"
-          className="flex shrink-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition-opacity hover:opacity-90"
+          className="flex min-h-[40px] shrink-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition-opacity hover:opacity-90"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-md border border-[#2d3343] bg-[#14171f]">
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
@@ -41,7 +41,7 @@ export function SiteHeader() {
               <Link
                 key={tool.href}
                 href={tool.href}
-                className={`group flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
+                className={`group flex min-h-[40px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors whitespace-nowrap ${
                   active
                     ? "bg-[#1a1e28] text-white border border-[#2e3446]"
                     : "text-[#9ca5b8] hover:bg-[#14171f] hover:text-white border border-transparent"
@@ -71,7 +71,7 @@ export function SiteHeader() {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-label="Toggle tool menu"
-          className="flex h-9 w-9 items-center justify-center rounded-md border border-[#262b38] bg-[#14171f] text-[#d0d5dd] lg:hidden"
+          className="flex h-11 w-11 items-center justify-center rounded-md border border-[#262b38] bg-[#14171f] text-[#d0d5dd] lg:hidden"
         >
           {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
         </button>
@@ -82,7 +82,7 @@ export function SiteHeader() {
           aria-label="Mobile Tool Navigation"
           className="border-t border-[#222633] bg-[#0f1116] px-4 py-3 lg:hidden"
         >
-          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {TOOL_ROUTES.map((tool) => {
               const active = pathname === tool.href;
               return (
@@ -90,7 +90,7 @@ export function SiteHeader() {
                   key={tool.href}
                   href={tool.href}
                   onClick={() => setOpen(false)}
-                  className={`flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors ${
+                  className={`flex min-h-[44px] items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors ${
                     active
                       ? "border-[#343b4f] bg-[#1a1e28] text-white"
                       : "border-transparent text-[#a8b0c0] hover:bg-[#161922] hover:text-white"

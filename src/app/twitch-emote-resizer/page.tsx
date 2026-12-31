@@ -12,9 +12,9 @@ import { JsonLdScript } from "@/components/JsonLdScript";
 import { TwitchEmoteStudio } from "@/components/tools/TwitchEmoteStudio";
 import { RelatedTools } from "@/components/RelatedTools";
 
-const TITLE = "Twitch Emote Resizer — 112/56/28 GIF, Badge & ZIP Maker";
+const TITLE = "Twitch Emote Resizer & Badge Resizer (112, 56 & 28 px)";
 const DESCRIPTION =
-  "Export Twitch emotes at 112x112, 56x56, 28x28 or badges at 72/36/18 using Lanczos3 or pixel-art scaling. Test light/dark chat and export a neat ZIP.";
+  "Resize Twitch emotes to 112×112, 56×56, and 28×28 or sub badges to 72/36/18. Choose Lanczos3 or pixel-art scaling, preview chat, and download ZIP.";
 
 export const metadata = buildPageMetadata({
   title: TITLE,
@@ -88,7 +88,7 @@ export default function TwitchEmotePage() {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
       <JsonLdScript
         data={buildWebAppSchema({
-          name: "Twitch Emote & Sub-Badge ZIP Packager",
+          name: "Twitch Emote Resizer & Badge Resizer",
           path: "/twitch-emote-resizer",
           description: DESCRIPTION,
           featureList: [
@@ -126,7 +126,7 @@ export default function TwitchEmotePage() {
 
       <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Twitch Emote Resizer &amp; Sub-Badge ZIP Packager
+          Twitch Emote Resizer &amp; Badge Resizer
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#b2a8c7]">
           Generate razor-sharp 112×112, 56×56, and 28×28 Twitch emotes — or flip to 72×72, 36×36,

@@ -12,9 +12,9 @@ import { JsonLdScript } from "@/components/JsonLdScript";
 import { DiscordEmojiStudio } from "@/components/tools/DiscordEmojiStudio";
 import { RelatedTools } from "@/components/RelatedTools";
 
-const TITLE = "Discord Emoji Resizer — 128x128 & Sub-256KB GIF Shrinker";
+const TITLE = "Discord Emoji Maker & Resizer (128×128 Under 256KB)";
 const DESCRIPTION =
-  "Shrink Discord emojis to 128x128 under 256 KB or stickers to 320x320 under 512 KB. Tune GIF frame-rate and palette colors with live chat preview.";
+  "Shrink Discord emojis to 128×128 under 256 KB or stickers to 320×320 under 512 KB. Tune GIF frame rate and palette colors with Dark/Ash/Onyx preview.";
 
 export const metadata = buildPageMetadata({
   title: TITLE,
@@ -88,7 +88,7 @@ export default function DiscordEmojiPage() {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
       <JsonLdScript
         data={buildWebAppSchema({
-          name: "Discord Emoji & Sub-256KB GIF Compressor",
+          name: "Discord Emoji Maker & Resizer (Sub-256KB)",
           path: "/discord-emoji-resizer",
           description: DESCRIPTION,
           featureList: [
@@ -112,7 +112,7 @@ export default function DiscordEmojiPage() {
       <JsonLdScript
         data={buildBreadcrumbSchema([
           { name: "Studio", path: "/" },
-          { name: "Discord Emoji Resizer", path: "/discord-emoji-resizer" },
+          { name: "Discord Emoji Maker", path: "/discord-emoji-resizer" },
         ])}
       />
       <JsonLdScript data={buildFaqSchema(FAQS)} />
@@ -120,12 +120,12 @@ export default function DiscordEmojiPage() {
       <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#9da5bf]">
         <Link href="/" className="hover:text-white">Inpainter Studio</Link>
         <span>/</span>
-        <span className="text-[#a5b4fc]">Discord Emoji Resizer</span>
+        <span className="text-[#a5b4fc]">Discord Emoji Maker</span>
       </nav>
 
       <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Discord Emoji Resizer &amp; Sub-256KB GIF Compressor
+          Discord Emoji Maker &amp; Sub-256KB Resizer
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#a6adc4]">
           Beat Discord&apos;s unforgiving 256 KB cap on 128×128 animated GIF emojis — or switch to
