@@ -12,9 +12,9 @@ import { JsonLdScript } from "@/components/JsonLdScript";
 import { KickEmoteStudio } from "@/components/tools/KickEmoteStudio";
 import { RelatedTools } from "@/components/RelatedTools";
 
-const TITLE = "Kick Emote Resizer — 500x500 Animated GIF & PNG Studio";
+const TITLE = "Kick Emote Resizer & Badge Maker (Free Instant Export)";
 const DESCRIPTION =
-  "Crop and resize Kick emotes and sub badges to exact 500x500 px under 1 MB. Auto-trim transparency, compress GIFs, and preview inside live Kick chat.";
+  "Resize Kick emotes and loyalty badges to exact 500×500 PNG or GIF under 1 MB. Auto-trim margins, drag-center artwork, and preview live Kick chat.";
 
 export const metadata = buildPageMetadata({
   title: TITLE,
@@ -88,7 +88,7 @@ export default function KickEmotePage() {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
       <JsonLdScript
         data={buildWebAppSchema({
-          name: "Kick Emote Resizer Studio",
+          name: "Kick Emote Resizer & Badge Maker",
           path: "/kick-emote-resizer",
           description: DESCRIPTION,
           featureList: [
@@ -126,7 +126,7 @@ export default function KickEmotePage() {
 
       <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Kick Emote Resizer for 500×500 Static &amp; Animated Emotes
+          Kick Emote Resizer &amp; Badge Maker
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#a6b5a7]">
           Kick asks for a single crisp 500×500 square file under 1 MB. Strip dead transparent

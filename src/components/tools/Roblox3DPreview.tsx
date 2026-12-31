@@ -6,8 +6,8 @@ import type { RobloxGarment } from "@/lib/roblox-uv";
 import { ROBLOX_HEIGHT, ROBLOX_WIDTH } from "@/lib/roblox-uv";
 
 export interface Roblox3DHandle {
-  /** Marks the shared 2D canvas texture dirty on the next rAF tick (zero React state update!). */
-  markTextureDirty: () => void;
+  /** Requests a throttled CanvasTexture upload (~12fps during drags) and one on-demand render frame. */
+  markTextureDirty: (immediate?: boolean) => void;
 }
 
 interface Props {
@@ -25,26 +25,36 @@ const SKIN_TONES = [
   { hex: "#d1d5db", name: "Dummy" },
 ];
 
+const TEX_UPLOAD_INTERVAL_MS = 85; // ~12fps ceiling while dragging
+
 /**
- * Interactive 60fps 3D Blocky R6 Roblox Mannequin using lazy-imported Three.js.
- * Only ever bundled inside /roblox-shirt-template-editor.
- * Syncs live 585×559 CanvasTexture directly on requestAnimationFrame with zero React re-renders.
+ * On-demand 3D Blocky R6 Roblox Mannequin using lazy-imported Three.js (`frameloop="demand"`).
+ * Stops rendering completely when idle, hidden, or scrolled offscreen so low-end CPUs/GPUs stay cool.
  */
-export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin, refHandle }: Props) {
+export function Roblox3DPreview({
+  textureCanvasRef,
+  garment,
+  skinColor: propSkin,
+  refHandle,
+}: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textureRef = useRef<import("three").CanvasTexture | null>(null);
   const texDirtyRef = useRef(true);
+  const texImmediateRef = useRef(false);
   const lastTexUploadRef = useRef(0);
   const garmentRef = useRef<RobloxGarment>(garment);
-  const autoRotateRef = useRef(true);
+  const autoRotateRef = useRef(false);
   const cameraResetRef = useRef(false);
+  const visibleRef = useRef(true);
+  const invalidateRef = useRef<() => void>(() => {});
+  const texTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skinMatsRef = useRef<import("three").MeshStandardMaterial[]>([]);
   const meshGroupsRef = useRef<{
     shirtMat: import("three").MeshStandardMaterial;
     pantsMat: import("three").MeshStandardMaterial;
   } | null>(null);
 
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [localSkin, setLocalSkin] = useState(propSkin);
 
   useEffect(() => {
@@ -53,6 +63,7 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
 
   useEffect(() => {
     autoRotateRef.current = autoRotate;
+    invalidateRef.current();
   }, [autoRotate]);
 
   useEffect(() => {
@@ -60,11 +71,30 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       m.color.set(localSkin);
       m.needsUpdate = true;
     });
+    invalidateRef.current();
   }, [localSkin]);
 
   useImperativeHandle(refHandle, () => ({
-    markTextureDirty() {
+    markTextureDirty(immediate = false) {
       texDirtyRef.current = true;
+      if (immediate) {
+        texImmediateRef.current = true;
+        if (texTimerRef.current) {
+          clearTimeout(texTimerRef.current);
+          texTimerRef.current = null;
+        }
+        invalidateRef.current();
+        return;
+      }
+      const elapsed = performance.now() - lastTexUploadRef.current;
+      if (elapsed >= TEX_UPLOAD_INTERVAL_MS) {
+        invalidateRef.current();
+      } else if (!texTimerRef.current) {
+        texTimerRef.current = setTimeout(() => {
+          texTimerRef.current = null;
+          invalidateRef.current();
+        }, TEX_UPLOAD_INTERVAL_MS - elapsed);
+      }
     },
   }));
 
@@ -76,21 +106,19 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
     if (garment === "shirt") {
       mg.shirtMat.map = tex;
       mg.shirtMat.color.set("#ffffff");
-      mg.shirtMat.opacity = 1;
       mg.pantsMat.map = null;
       mg.pantsMat.color.set("#232938");
-      mg.pantsMat.opacity = 1;
     } else {
       mg.pantsMat.map = tex;
       mg.pantsMat.color.set("#ffffff");
-      mg.pantsMat.opacity = 1;
       mg.shirtMat.map = null;
       mg.shirtMat.color.set("#363e52");
-      mg.shirtMat.opacity = 1;
     }
     mg.shirtMat.needsUpdate = true;
     mg.pantsMat.needsUpdate = true;
     texDirtyRef.current = true;
+    texImmediateRef.current = true;
+    invalidateRef.current();
   }, [garment]);
 
   useEffect(() => {
@@ -101,13 +129,14 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
     let rafId = 0;
     let renderer: import("three").WebGLRenderer | null = null;
     let cleanupListeners: (() => void) | null = null;
+    let io: IntersectionObserver | null = null;
 
     async function initThree() {
       const THREE = await import("three");
       if (disposed || !container) return;
 
       const width = container.clientWidth || 320;
-      const height = container.clientHeight || 360;
+      const height = container.clientHeight || 340;
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color("#0e1017");
@@ -116,7 +145,7 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       camera.position.set(0, 1.15, 7.8);
 
       try {
-        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "default" });
       } catch {
         container.innerHTML =
           '<div class="flex h-full items-center justify-center p-4 text-center text-xs text-slate-400">3D WebGL preview unavailable on this device — 2D 585×559 PNG export still works.</div>';
@@ -140,17 +169,12 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       scene.add(rim);
 
       const floor = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.15, 2.25, 0.08, 40),
+        new THREE.CylinderGeometry(2.15, 2.25, 0.08, 32),
         new THREE.MeshStandardMaterial({ color: "#191c26", roughness: 0.78 })
       );
       floor.position.y = -2.04;
       scene.add(floor);
 
-      /**
-       * Exact Three.js BoxGeometry UV remapper for Roblox 585×559 classic template:
-       * Three.js BoxGeometry face order: 0=+X, 1=-X, 2=+Y, 3=-Y, 4=+Z (front), 5=-Z (back)
-       * For each face: v0=top-left, v1=top-right, v2=bottom-left, v3=bottom-right.
-       */
       const makeBoxWithUv = (
         bw: number,
         bh: number,
@@ -194,7 +218,6 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       const skinMat = new THREE.MeshStandardMaterial({ color: localSkin, roughness: 0.72 });
       skinMatsRef.current = [skinMat];
 
-      // Shirt overlay wraps tightly at +0.015 offset so transparent short sleeves show skin beneath
       const shirtMat = new THREE.MeshStandardMaterial({
         map: garmentRef.current === "shirt" ? canvasTex : null,
         color: garmentRef.current === "shirt" ? "#ffffff" : "#363e52",
@@ -215,7 +238,7 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       const avatar = new THREE.Group();
       scene.add(avatar);
 
-      // Head + smile face decal
+      // Head + face decal
       const head = new THREE.Mesh(new THREE.BoxGeometry(1.16, 1.16, 1.16), skinMat);
       head.position.set(0, 2.58, 0);
       avatar.add(head);
@@ -243,29 +266,28 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       faceMesh.position.set(0, 2.58, 0.586);
       avatar.add(faceMesh);
 
-      // Torso (core skin + clothing overlay)
+      // Torso
       const torsoSkin = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.98, 0.98), skinMat);
       torsoSkin.position.set(0, 1.0, 0);
       avatar.add(torsoSkin);
-
       const torso = makeBoxWithUv(
         2.02,
         2.02,
         1.02,
         {
-          px: [361, 74, 64, 128], // Avatar's left side (+X)
-          nx: [165, 74, 64, 128], // Avatar's right side (-X)
+          px: [361, 74, 64, 128],
+          nx: [165, 74, 64, 128],
           py: [231, 8, 128, 64],
           ny: [231, 204, 128, 64],
-          pz: [231, 74, 128, 128], // Front
-          nz: [427, 74, 128, 128], // Back
+          pz: [231, 74, 128, 128],
+          nz: [427, 74, 128, 128],
         },
         shirtMat
       );
       torso.position.set(0, 1.0, 0);
       avatar.add(torso);
 
-      // Avatar Right Arm (-X)
+      // Right Arm (-X)
       const rArmSkin = new THREE.Mesh(new THREE.BoxGeometry(0.98, 1.98, 0.98), skinMat);
       rArmSkin.position.set(-1.51, 1.0, 0);
       avatar.add(rArmSkin);
@@ -274,8 +296,8 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
         2.02,
         1.02,
         {
-          px: [151, 355, 64, 128], // Inner side touching torso
-          nx: [19, 355, 64, 128],  // Outer side
+          px: [151, 355, 64, 128],
+          nx: [19, 355, 64, 128],
           py: [217, 289, 64, 64],
           ny: [217, 485, 64, 64],
           pz: [217, 355, 64, 128],
@@ -286,7 +308,7 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       rArm.position.set(-1.51, 1.0, 0);
       avatar.add(rArm);
 
-      // Avatar Left Arm (+X)
+      // Left Arm (+X)
       const lArmSkin = new THREE.Mesh(new THREE.BoxGeometry(0.98, 1.98, 0.98), skinMat);
       lArmSkin.position.set(1.51, 1.0, 0);
       avatar.add(lArmSkin);
@@ -295,8 +317,8 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
         2.02,
         1.02,
         {
-          px: [506, 355, 64, 128], // Outer side
-          nx: [374, 355, 64, 128], // Inner side touching torso
+          px: [506, 355, 64, 128],
+          nx: [374, 355, 64, 128],
           py: [308, 289, 64, 64],
           ny: [308, 485, 64, 64],
           pz: [308, 355, 64, 128],
@@ -349,7 +371,6 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       lLeg.position.set(0.5, -1.0, 0);
       avatar.add(lLeg);
 
-      // Smooth damped orbit controls
       let targetRotY = -0.35;
       let targetRotX = 0.08;
       let rotY = targetRotY;
@@ -358,11 +379,58 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       let prevX = 0;
       let prevY = 0;
 
+      // On-demand render scheduler ("frameloop=demand"): idles at 0% GPU/CPU when settled
+      const scheduleRender = () => {
+        if (disposed || rafId !== 0 || document.hidden || !visibleRef.current) return;
+        rafId = requestAnimationFrame(renderFrame);
+      };
+
+      const renderFrame = (now: number) => {
+        rafId = 0;
+        if (disposed || document.hidden || !visibleRef.current) return;
+
+        if (
+          texDirtyRef.current &&
+          textureRef.current &&
+          (texImmediateRef.current || now - lastTexUploadRef.current >= TEX_UPLOAD_INTERVAL_MS)
+        ) {
+          texDirtyRef.current = false;
+          texImmediateRef.current = false;
+          lastTexUploadRef.current = now;
+          textureRef.current.needsUpdate = true;
+        }
+
+        if (cameraResetRef.current) {
+          targetRotY = -0.35;
+          targetRotX = 0.08;
+          cameraResetRef.current = false;
+        } else if (!dragging && autoRotateRef.current) {
+          targetRotY += 0.006;
+        }
+
+        rotY += (targetRotY - rotY) * 0.22;
+        rotX += (targetRotX - rotX) * 0.22;
+        avatar.rotation.y = rotY;
+        avatar.rotation.x = rotX;
+        renderer?.render(scene, camera);
+
+        const stillSettling =
+          Math.abs(targetRotY - rotY) > 0.001 || Math.abs(targetRotX - rotX) > 0.001;
+        if (dragging || autoRotateRef.current || stillSettling || texDirtyRef.current) {
+          if (!texDirtyRef.current || texImmediateRef.current || now - lastTexUploadRef.current >= TEX_UPLOAD_INTERVAL_MS || dragging || autoRotateRef.current || stillSettling) {
+            scheduleRender();
+          }
+        }
+      };
+
+      invalidateRef.current = scheduleRender;
+
       const onDown = (e: PointerEvent) => {
         dragging = true;
         prevX = e.clientX;
         prevY = e.clientY;
         renderer?.domElement.setPointerCapture(e.pointerId);
+        scheduleRender();
       };
       const onMove = (e: PointerEvent) => {
         if (!dragging) return;
@@ -370,9 +438,11 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
         targetRotX = Math.max(-0.5, Math.min(0.6, targetRotX + (e.clientY - prevY) * 0.009));
         prevX = e.clientX;
         prevY = e.clientY;
+        scheduleRender();
       };
       const onUp = () => {
         dragging = false;
+        scheduleRender();
       };
 
       renderer.domElement.style.cursor = "grab";
@@ -385,53 +455,51 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
       const onResize = () => {
         if (!container || !renderer) return;
         const w = container.clientWidth || 320;
-        const h = container.clientHeight || 360;
+        const h = container.clientHeight || 340;
+        if (w <= 0 || h <= 0) return;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
+        scheduleRender();
       };
       window.addEventListener("resize", onResize);
 
+      const onVisibility = () => {
+        if (!document.hidden && visibleRef.current) scheduleRender();
+      };
+      document.addEventListener("visibilitychange", onVisibility);
+
+      if (typeof IntersectionObserver !== "undefined") {
+        io = new IntersectionObserver(
+          (entries) => {
+            visibleRef.current = entries.some((entry) => entry.isIntersecting);
+            if (visibleRef.current) scheduleRender();
+          },
+          { threshold: 0.05 }
+        );
+        io.observe(container);
+      }
+
       cleanupListeners = () => {
         window.removeEventListener("resize", onResize);
+        document.removeEventListener("visibilitychange", onVisibility);
+        io?.disconnect();
         renderer?.domElement.removeEventListener("pointerdown", onDown);
         renderer?.domElement.removeEventListener("pointermove", onMove);
         renderer?.domElement.removeEventListener("pointerup", onUp);
         renderer?.domElement.removeEventListener("pointercancel", onUp);
       };
 
-      const tick = (now: number) => {
-        if (disposed) return;
-
-        // Throttled CanvasTexture sync on rAF (max ~30 uploads/sec during fast strokes so 2D+3D stay locked at 60fps)
-        if (texDirtyRef.current && now - lastTexUploadRef.current >= 28 && textureRef.current) {
-          texDirtyRef.current = false;
-          lastTexUploadRef.current = now;
-          textureRef.current.needsUpdate = true;
-        }
-
-        if (cameraResetRef.current) {
-          targetRotY = -0.35;
-          targetRotX = 0.08;
-          cameraResetRef.current = false;
-        } else if (!dragging && autoRotateRef.current) {
-          targetRotY += 0.0055;
-        }
-
-        rotY += (targetRotY - rotY) * 0.16;
-        rotX += (targetRotX - rotX) * 0.16;
-        avatar.rotation.y = rotY;
-        avatar.rotation.x = rotX;
-        renderer?.render(scene, camera);
-        rafId = requestAnimationFrame(tick);
-      };
-      rafId = requestAnimationFrame(tick);
+      // Initial render frame
+      scheduleRender();
     }
 
     void initThree();
 
     return () => {
       disposed = true;
+      invalidateRef.current = () => {};
+      if (texTimerRef.current) clearTimeout(texTimerRef.current);
       cancelAnimationFrame(rafId);
       cleanupListeners?.();
       textureRef.current?.dispose();
@@ -452,10 +520,10 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
             id="roblox-autorotate-btn"
             type="button"
             onClick={() => setAutoRotate((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
+            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded border px-3 text-[11px] font-medium ${
               autoRotate
                 ? "border-[#f43f5e] bg-[#f43f5e]/18 text-white"
-                : "border-[#382931] bg-[#1e171c] text-[#c0aeb5]"
+                : "border-[#382931] bg-[#1e171c] text-[#c0aeb5] hover:text-white"
             }`}
           >
             {autoRotate ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -466,14 +534,15 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
             type="button"
             onClick={() => {
               cameraResetRef.current = true;
+              invalidateRef.current();
             }}
-            className="inline-flex items-center gap-1 rounded border border-[#382931] bg-[#1e171c] px-2 py-1 text-[11px] text-[#cbd5e1] hover:bg-[#2a2027]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded border border-[#382931] bg-[#1e171c] px-3 text-[11px] text-[#cbd5e1] hover:bg-[#2a2027]"
           >
             <RotateCcw className="h-3 w-3" />
-            Reset
+            Reset View
           </button>
         </div>
-        <div className="flex items-center gap-1" title="Avatar skin tone (shows under transparent cutouts)">
+        <div className="flex items-center gap-1.5" title="Avatar skin tone (shows under transparent cutouts)">
           {SKIN_TONES.map((s) => (
             <button
               key={s.hex}
@@ -481,7 +550,7 @@ export function Roblox3DPreview({ textureCanvasRef, garment, skinColor: propSkin
               aria-label={`Skin ${s.name}`}
               onClick={() => setLocalSkin(s.hex)}
               style={{ backgroundColor: s.hex }}
-              className={`h-4 w-4 rounded-full border ${
+              className={`h-6 w-6 rounded-full border ${
                 localSkin === s.hex ? "border-white scale-110" : "border-black/40"
               }`}
             />

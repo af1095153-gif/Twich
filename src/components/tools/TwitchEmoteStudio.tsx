@@ -275,11 +275,11 @@ export function TwitchEmoteStudio() {
   return (
     <section
       aria-label="Twitch Emote and Badge Packager Workspace"
-      className="rounded-xl border border-[#2c223d] bg-[#110f17] overflow-hidden"
+      className="rounded-xl border border-[#2c223d] bg-[#110f17] overflow-x-clip"
     >
-      {/* Top Mode Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#261d36] bg-[#161220] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Sticky Quick-Action Mode Bar */}
+      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-[#261d36] bg-[#161220] px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-1.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -291,7 +291,7 @@ export function TwitchEmoteStudio() {
             id="twitch-upload-btn"
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#3c3152] bg-[#201a2e] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#2a223b]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#3c3152] bg-[#201a2e] px-3.5 text-xs font-medium text-white hover:bg-[#2a223b]"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload Emote / Badge
@@ -300,7 +300,7 @@ export function TwitchEmoteStudio() {
             id="twitch-sample-btn"
             type="button"
             onClick={() => loadStatic("/samples/emote-frog.png", "emote")}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#5f34a6] bg-[#2b1a4a] px-3 py-1.5 text-xs font-medium text-[#e4d5ff] hover:bg-[#382261]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#5f34a6] bg-[#2b1a4a] px-3.5 text-xs font-medium text-[#e4d5ff] hover:bg-[#382261]"
           >
             <ImageIcon className="h-3.5 w-3.5" />
             Load Sample Image
@@ -312,34 +312,45 @@ export function TwitchEmoteStudio() {
               const r = await fetch("/samples/emote-bounce.gif");
               await loadGif(await r.arrayBuffer(), "hype_emote");
             }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#362c4a] bg-[#1b1626] px-3 py-1.5 text-xs text-[#cbd5e1] hover:bg-[#241d33]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#362c4a] bg-[#1b1626] px-3 text-xs text-[#cbd5e1] hover:bg-[#241d33]"
           >
             <Film className="h-3.5 w-3.5 text-[#bf94ff]" />
             Sample GIF
           </button>
         </div>
 
-        {/* Emote vs Badge Switcher */}
-        <div className="inline-flex rounded-md border border-[#33274a] bg-[#110d1a] p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Emote vs Badge Switcher */}
+          <div className="inline-flex rounded-md border border-[#33274a] bg-[#110d1a] p-0.5">
+            <button
+              id="twitch-mode-emote"
+              type="button"
+              onClick={() => setMode("emote")}
+              className={`min-h-[40px] rounded px-3 text-xs font-medium transition-colors ${
+                mode === "emote" ? "bg-[#9146ff] text-white" : "text-[#a69cb8] hover:text-white"
+              }`}
+            >
+              Emotes (112/56/28)
+            </button>
+            <button
+              id="twitch-mode-badge"
+              type="button"
+              onClick={() => setMode("badge")}
+              className={`min-h-[40px] rounded px-3 text-xs font-medium transition-colors ${
+                mode === "badge" ? "bg-[#9146ff] text-white" : "text-[#a69cb8] hover:text-white"
+              }`}
+            >
+              Badges (72/36/18)
+            </button>
+          </div>
           <button
-            id="twitch-mode-emote"
             type="button"
-            onClick={() => setMode("emote")}
-            className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
-              mode === "emote" ? "bg-[#9146ff] text-white" : "text-[#a69cb8] hover:text-white"
-            }`}
+            disabled={!assets.length || processing || zipBusy}
+            onClick={() => void handleExportZip()}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#9146ff] px-3.5 text-xs font-semibold text-white hover:bg-[#a970ff] disabled:opacity-35"
           >
-            Emotes (112/56/28)
-          </button>
-          <button
-            id="twitch-mode-badge"
-            type="button"
-            onClick={() => setMode("badge")}
-            className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
-              mode === "badge" ? "bg-[#9146ff] text-white" : "text-[#a69cb8] hover:text-white"
-            }`}
-          >
-            Badges (72/36/18)
+            <Archive className="h-3.5 w-3.5" />
+            ZIP
           </button>
         </div>
       </div>
@@ -423,7 +434,9 @@ export function TwitchEmoteStudio() {
                 {mode === "badge" && smallestAsset && (
                   <img
                     src={smallestAsset.url}
-                    alt="Badge dark 18px"
+                    width={18}
+                    height={18}
+                    alt="Twitch badge dark chat 18px"
                     className={`inline-block h-[18px] w-[18px] ${pixelArt ? "pixelated" : ""}`}
                   />
                 )}
@@ -432,7 +445,9 @@ export function TwitchEmoteStudio() {
                 {smallestAsset && mode === "emote" && (
                   <img
                     src={smallestAsset.url}
-                    alt="Emote dark 28px"
+                    width={28}
+                    height={28}
+                    alt="Twitch emote dark chat 28px"
                     className={`inline-block h-7 w-7 align-middle ${pixelArt ? "pixelated" : ""}`}
                   />
                 )}
@@ -449,7 +464,9 @@ export function TwitchEmoteStudio() {
                 {mode === "badge" && smallestAsset && (
                   <img
                     src={smallestAsset.url}
-                    alt="Badge light 18px"
+                    width={18}
+                    height={18}
+                    alt="Twitch badge light chat 18px"
                     className={`inline-block h-[18px] w-[18px] ${pixelArt ? "pixelated" : ""}`}
                   />
                 )}
@@ -458,7 +475,9 @@ export function TwitchEmoteStudio() {
                 {smallestAsset && mode === "emote" && (
                   <img
                     src={smallestAsset.url}
-                    alt="Emote light 28px"
+                    width={28}
+                    height={28}
+                    alt="Twitch emote light chat 28px"
                     className={`inline-block h-7 w-7 align-middle ${pixelArt ? "pixelated" : ""}`}
                   />
                 )}
@@ -478,7 +497,7 @@ export function TwitchEmoteStudio() {
               <button
                 type="button"
                 onClick={() => setPixelArt(false)}
-                className={`rounded-md border py-2 text-xs font-medium ${
+                className={`min-h-[44px] rounded-md border text-xs font-medium ${
                   !pixelArt
                     ? "border-[#9146ff] bg-[#9146ff]/20 text-white"
                     : "border-[#312645] bg-[#1a1526] text-[#9fa5b5]"
@@ -490,7 +509,7 @@ export function TwitchEmoteStudio() {
                 id="twitch-pixelart-btn"
                 type="button"
                 onClick={() => setPixelArt(true)}
-                className={`rounded-md border py-2 text-xs font-medium ${
+                className={`min-h-[44px] rounded-md border text-xs font-medium ${
                   pixelArt
                     ? "border-[#9146ff] bg-[#9146ff]/20 text-white"
                     : "border-[#312645] bg-[#1a1526] text-[#9fa5b5]"
@@ -501,7 +520,7 @@ export function TwitchEmoteStudio() {
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-center justify-between rounded-md border border-[#2f2542] bg-[#1b1627] px-3 py-2.5 text-xs">
+          <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-md border border-[#2f2542] bg-[#1b1627] px-3 py-2.5 text-xs">
             <div>
               <span className="block font-medium text-white">28px / 56px Crisp Sharpen</span>
               <span className="block text-[11px] text-[#968ea6]">Subtle unsharp pass via Pica</span>
@@ -515,7 +534,7 @@ export function TwitchEmoteStudio() {
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between rounded-md border border-[#2f2542] bg-[#1b1627] px-3 py-2.5 text-xs">
+          <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-md border border-[#2f2542] bg-[#1b1627] px-3 py-2.5 text-xs">
             <div>
               <span className="block font-medium text-white">Strip White Edge Fringe</span>
               <span className="block text-[11px] text-[#968ea6]">Clears pale alpha halos</span>
@@ -562,7 +581,7 @@ export function TwitchEmoteStudio() {
             type="button"
             disabled={!assets.length || processing || zipBusy}
             onClick={() => void handleExportZip()}
-            className="mt-auto flex w-full items-center justify-center gap-2 rounded-md bg-[#9146ff] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#a970ff] disabled:opacity-35"
+            className="mt-auto flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-[#9146ff] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#a970ff] disabled:opacity-35"
           >
             {processing || zipBusy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -578,7 +597,7 @@ export function TwitchEmoteStudio() {
         </aside>
       </div>
 
-      <div className="border-t border-[#261d36] bg-[#0d0b12] px-4 py-2 text-[11px] text-[#a69cb8]">
+      <div className="rounded-b-xl border-t border-[#261d36] bg-[#0d0b12] px-4 py-2 text-[11px] text-[#a69cb8]">
         <span id="twitch-status">{status}</span>
       </div>
     </section>

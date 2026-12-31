@@ -64,6 +64,7 @@ const nextConfig: NextConfig = {
       { source: "/editor", destination: "/", statusCode: 301 },
       { source: "/app", destination: "/", statusCode: 301 },
       { source: "/inpaint", destination: "/", statusCode: 301 },
+      { source: "/paint", destination: "/", statusCode: 301 },
       { source: "/remove", destination: "/", statusCode: 301 },
       { source: "/object-remover", destination: "/", statusCode: 301 },
       { source: "/kick", destination: "/kick-emote-resizer", statusCode: 301 },

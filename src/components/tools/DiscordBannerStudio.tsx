@@ -257,11 +257,11 @@ export function DiscordBannerStudio() {
   return (
     <section
       aria-label="Discord Banner Safe-Zone Studio"
-      className="rounded-xl border border-[#282d47] bg-[#10121a] overflow-hidden"
+      className="rounded-xl border border-[#282d47] bg-[#10121a] overflow-x-clip"
     >
-      {/* Preset Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222740] bg-[#151824] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Sticky Quick-Action Preset Bar */}
+      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-[#222740] bg-[#151824] px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-1.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -273,7 +273,7 @@ export function DiscordBannerStudio() {
             id="banner-upload-btn"
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#343b5c] bg-[#1e2336] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#272e47]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#343b5c] bg-[#1e2336] px-3.5 text-xs font-medium text-white hover:bg-[#272e47]"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload Banner
@@ -282,31 +282,57 @@ export function DiscordBannerStudio() {
             id="banner-sample-btn"
             type="button"
             onClick={() => loadStatic("/samples/discord-arena.jpg", "esports-arena-banner", false)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/20 px-3 py-1.5 text-xs font-medium text-[#c9cfff] hover:bg-[#5865f2]/30"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#5865f2] bg-[#5865f2]/20 px-3.5 text-xs font-medium text-[#c9cfff] hover:bg-[#5865f2]/30"
           >
             <ImageIcon className="h-3.5 w-3.5" />
             Load Sample Image
           </button>
+          <button
+            type="button"
+            disabled={!hasMedia}
+            onClick={() => {
+              panRef.current = { x: 0, y: 0 };
+              zoomRef.current = 1;
+              setPanDisplay({ x: 0, y: 0 });
+              setZoom(1);
+              scheduleTransform();
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#2f354e] bg-[#191d2b] px-3 text-xs text-[#cbd5e1] hover:bg-[#23293d] disabled:opacity-35"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </button>
         </div>
 
-        <div className="flex flex-wrap rounded-md border border-[#2e3452] bg-[#0f1119] p-0.5">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              id={`banner-preset-${p.id}`}
-              type="button"
-              onClick={() => {
-                panRef.current = { x: 0, y: 0 };
-                setPanDisplay({ x: 0, y: 0 });
-                setPresetId(p.id);
-              }}
-              className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                presetId === p.id ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
-              }`}
-            >
-              {p.shortLabel}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap rounded-md border border-[#2e3452] bg-[#0f1119] p-0.5">
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                id={`banner-preset-${p.id}`}
+                type="button"
+                onClick={() => {
+                  panRef.current = { x: 0, y: 0 };
+                  setPanDisplay({ x: 0, y: 0 });
+                  setPresetId(p.id);
+                }}
+                className={`min-h-[40px] rounded px-2.5 text-xs font-medium transition-colors ${
+                  presetId === p.id ? "bg-[#5865f2] text-white" : "text-[#9da5bf] hover:text-white"
+                }`}
+              >
+                {p.shortLabel}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={!hasMedia || exportBusy}
+            onClick={() => void handleExport()}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#5865f2] px-3.5 text-xs font-semibold text-white hover:bg-[#6a76ff] disabled:opacity-35"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export
+          </button>
         </div>
       </div>
 
@@ -357,12 +383,14 @@ export function DiscordBannerStudio() {
               dragRef.current = null;
             }}
             style={{ aspectRatio: `${preset.width} / ${preset.height}` }}
-            className="relative w-full max-w-[780px] overflow-hidden rounded-lg border border-[#3a4263] bg-[#161925] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
+            className="relative w-full max-w-[780px] overflow-hidden rounded-lg border border-[#3a4263] bg-[#161925] shadow-md select-none touch-none cursor-grab active:cursor-grabbing"
           >
             {hasMedia && previewSrc ? (
               <img
                 ref={imgDomRef}
                 src={previewSrc}
+                width={imgSize.w}
+                height={imgSize.h}
                 alt="Discord banner crop preview"
                 draggable={false}
                 onLoad={() => applyImgTransformDom()}
@@ -433,7 +461,7 @@ export function DiscordBannerStudio() {
             id="banner-overlay-toggle"
             type="button"
             onClick={() => setShowOverlay((v) => !v)}
-            className={`flex items-center justify-between rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+            className={`flex min-h-[44px] items-center justify-between rounded-md border px-3 text-xs font-medium transition-colors ${
               showOverlay
                 ? "border-[#5865f2] bg-[#5865f2]/20 text-white"
                 : "border-[#2e344f] bg-[#1a1f30] text-[#9ca5b8]"
@@ -523,7 +551,7 @@ export function DiscordBannerStudio() {
               setZoom(1);
               scheduleTransform();
             }}
-            className="flex items-center justify-center gap-1.5 rounded-md border border-[#2d334c] bg-[#1a1f30] py-1.5 text-xs text-[#cbd5e1] hover:bg-[#232a40]"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-[#2d334c] bg-[#1a1f30] text-xs text-[#cbd5e1] hover:bg-[#232a40]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Framing
@@ -537,7 +565,7 @@ export function DiscordBannerStudio() {
               id="banner-format"
               value={exportFmt}
               onChange={(e) => setExportFmt(e.target.value as BannerExportFormat)}
-              className="w-full rounded-md border border-[#2f3652] bg-[#1a1f30] px-2.5 py-2 text-xs text-white"
+              className="min-h-[44px] w-full rounded-md border border-[#2f3652] bg-[#1a1f30] px-2.5 text-xs text-white"
             >
               <option value="image/png">PNG (Crisp Logos &amp; Text)</option>
               <option value="image/jpeg">JPG (Smaller Photo File)</option>
@@ -548,7 +576,7 @@ export function DiscordBannerStudio() {
               type="button"
               disabled={!hasMedia || exportBusy}
               onClick={() => void handleExport()}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#5865f2] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#6a76ff] disabled:opacity-35"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-[#5865f2] px-4 text-xs font-semibold text-white hover:bg-[#6a76ff] disabled:opacity-35"
             >
               {exportBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               {exportBusy ? "Rendering…" : `Export ${preset.width}×${preset.height}`}
@@ -557,7 +585,7 @@ export function DiscordBannerStudio() {
         </aside>
       </div>
 
-      <div className="border-t border-[#222740] bg-[#0c0e15] px-4 py-2 text-[11px] text-[#98a2b3]">
+      <div className="rounded-b-xl border-t border-[#222740] bg-[#0c0e15] px-4 py-2 text-[11px] text-[#98a2b3]">
         <span id="banner-status">{status}</span>
       </div>
     </section>

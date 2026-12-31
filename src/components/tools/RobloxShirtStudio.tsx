@@ -1,31 +1,38 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ArrowDown,
   ArrowUp,
   Brush,
   CheckCircle2,
+  Copy,
   Download,
   Eraser,
   Eye,
   EyeOff,
   Image as ImageIcon,
   Layers,
+  Lock,
+  Maximize2,
   MousePointer2,
   PaintBucket,
   Redo2,
+  RotateCcw,
   Sparkles,
   Trash2,
   Type,
   Undo2,
+  Unlock,
   Upload,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   ROBLOX_HEIGHT,
   ROBLOX_UV_RECTS,
   ROBLOX_WIDTH,
-  clipToUvIslands,
   findUvRectAt,
   validateRobloxBuffer,
   type RobloxGarment,
@@ -43,10 +50,32 @@ import {
   type PatternStyle,
   type SleevePreset,
 } from "@/lib/roblox-presets";
-import { Roblox3DPreview, type Roblox3DHandle } from "./Roblox3DPreview";
+import {
+  PLACEMENT_PRESETS,
+  fitInsidePanel,
+  getCornerWorld,
+  resizeFromCornerAnchored,
+  snapAngleRad,
+  type ResizeCorner,
+  type TransformState,
+} from "@/lib/roblox-transform";
+import type { Roblox3DHandle } from "./Roblox3DPreview";
+
+const LazyRoblox3DPreview = dynamic(
+  () => import("./Roblox3DPreview").then((mod) => mod.Roblox3DPreview),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[340px] w-full items-center justify-center rounded-lg border border-[#2c222a] bg-[#0e1017] text-xs text-[#b4a3ab]">
+        Loading 3D R6 preview…
+      </div>
+    ),
+  }
+);
 
 type ToolMode = "select" | "brush" | "fill" | "eraser";
 type TabId = "design" | "layers" | "cutouts";
+type MobilePane = "2d" | "3d";
 
 interface BaseLayerItem {
   id: string;
@@ -56,6 +85,9 @@ interface BaseLayerItem {
   y: number;
   w: number;
   h: number;
+  baseW: number;
+  baseH: number;
+  opacity: number; // 0.1..1
   rotation: number; // radians
 }
 
@@ -74,12 +106,27 @@ interface TextLayer extends BaseLayerItem {
 
 type OverlayLayer = DecalLayer | TextLayer;
 
+interface HistoryEntry {
+  paintData: ImageData;
+  layers: OverlayLayer[];
+  selectedId: string | null;
+}
+
 type DragMode =
   | { type: "move"; layerId: string; offsetX: number; offsetY: number }
-  | { type: "resize"; layerId: string; startW: number; startH: number; cx: number; cy: number; startDist: number }
+  | { type: "resize"; layerId: string; corner: ResizeCorner; start: TransformState }
   | { type: "rotate"; layerId: string; cx: number; cy: number };
 
-const SWATCHES = ["#111827", "#e11d48", "#38bdf8", "#10b981", "#f59e0b", "#f8fafc", "#6366f1", "#ec4899"];
+const SWATCHES = [
+  "#111827",
+  "#e11d48",
+  "#38bdf8",
+  "#10b981",
+  "#f59e0b",
+  "#f8fafc",
+  "#6366f1",
+  "#ec4899",
+];
 
 const FONT_CSS: Record<TextLayer["font"], string> = {
   sans: "800 44px Inter, system-ui, sans-serif",
@@ -88,16 +135,33 @@ const FONT_CSS: Record<TextLayer["font"], string> = {
   serif: "700 44px Georgia, serif",
 };
 
-const HANDLE_RADIUS = 7;
+const MAX_HISTORY = 25;
+const CORNERS: ResizeCorner[] = ["nw", "ne", "se", "sw"];
+
+function cloneLayers(layers: OverlayLayer[]): OverlayLayer[] {
+  return layers.map((l) => ({ ...l }));
+}
+
+function applyUvMaskPath(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  for (const r of ROBLOX_UV_RECTS) {
+    ctx.rect(r.x, r.y, r.w, r.h);
+  }
+  ctx.fill();
+  ctx.restore();
+}
 
 export function RobloxShirtStudio() {
-  // Offscreen canonical canvases (export reads compositeCanvasRef -> ZERO guides baked into PNG!)
   const paintCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const shadingCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const decalInputRef = useRef<HTMLInputElement | null>(null);
   const threeHandleRef = useRef<Roblox3DHandle | null>(null);
+  const objectUrlsRef = useRef<string[]>([]);
 
   // Zero-setState mutable refs for 60fps painting/dragging/resizing/rotating
   const layersRef = useRef<OverlayLayer[]>([]);
@@ -110,26 +174,34 @@ export function RobloxShirtStudio() {
   const brushSizeRef = useRef(14);
   const brushOpacityRef = useRef(1);
   const symmetryRef = useRef(true);
+  const lockAspectRef = useRef(true);
+  const snapRotateRef = useRef(false);
   const paintingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragMode | null>(null);
   const rafRef = useRef<number | null>(null);
+  const pendingValidationRef = useRef(false);
+  const pendingImmediateTexRef = useRef(false);
 
-  // 20-step Undo/Redo history of paintCanvas snapshots
-  const historyRef = useRef<ImageData[]>([]);
+  const historyRef = useRef<HistoryEntry[]>([]);
   const historyIdxRef = useRef(-1);
 
   const [garment, setGarment] = useState<RobloxGarment>("shirt");
   const [activeTab, setActiveTab] = useState<TabId>("design");
-  const [tool, setTool] = useState<ToolMode>("brush");
+  const [mobilePane, setMobilePane] = useState<MobilePane>("2d");
+  const [show3DDesktop, setShow3DDesktop] = useState(true);
+  const [tool, setTool] = useState<ToolMode>("select");
   const [color, setColor] = useState("#e11d48");
   const [accentColor, setAccentColor] = useState("#0f172a");
   const [pattern, setPattern] = useState<PatternStyle>("solid");
   const [brushSize, setBrushSize] = useState(14);
   const [brushOpacity, setBrushOpacity] = useState(100);
+  const [uvZoom, setUvZoom] = useState(1);
   const [showGuides, setShowGuides] = useState(true);
   const [showShading, setShowShading] = useState(true);
   const [symmetry, setSymmetry] = useState(true);
+  const [lockAspect, setLockAspect] = useState(true);
+  const [snapRotate, setSnapRotate] = useState(false);
   const [layersUi, setLayersUi] = useState<OverlayLayer[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newText, setNewText] = useState("ROBLOX");
@@ -138,7 +210,7 @@ export function RobloxShirtStudio() {
   const [newTextStroke, setNewTextStroke] = useState("#0f172a");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
-  const [hoverLabel, setHoverLabel] = useState("Hover any UV panel to inspect coordinates");
+  const [hoverLabel, setHoverLabel] = useState("Hover or tap any UV panel to inspect coordinates");
   const [report, setReport] = useState<RobloxValidationReport>({
     exactSizeOk: true,
     deadSpaceDirtyPixels: 0,
@@ -149,41 +221,65 @@ export function RobloxShirtStudio() {
     semiTransparentPixels: 0,
     readyToUpload: false,
   });
-  const [status, setStatus] = useState("Choose a preset, upload a draggable logo decal, or paint directly on the UV canvas.");
+  const [status, setStatus] = useState(
+    "Add a logo decal or sample decal, drag corners to resize smoothly, or paint directly inside UV islands."
+  );
 
-  const syncUiRefs = () => {
+  useEffect(() => {
     toolRef.current = tool;
+  }, [tool]);
+  useEffect(() => {
     showGuidesRef.current = showGuides;
+  }, [showGuides]);
+  useEffect(() => {
     showShadingRef.current = showShading;
+  }, [showShading]);
+  useEffect(() => {
     garmentRef.current = garment;
+  }, [garment]);
+  useEffect(() => {
     colorRef.current = color;
+  }, [color]);
+  useEffect(() => {
     brushSizeRef.current = brushSize;
+  }, [brushSize]);
+  useEffect(() => {
     brushOpacityRef.current = brushOpacity / 100;
+  }, [brushOpacity]);
+  useEffect(() => {
     symmetryRef.current = symmetry;
-  };
-  useEffect(syncUiRefs, [tool, showGuides, showShading, garment, color, brushSize, brushOpacity, symmetry]);
+  }, [symmetry]);
+  useEffect(() => {
+    lockAspectRef.current = lockAspect;
+  }, [lockAspect]);
+  useEffect(() => {
+    snapRotateRef.current = snapRotate;
+  }, [snapRotate]);
 
   const updateUndoFlags = () => {
     setCanUndo(historyIdxRef.current > 0);
     setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
   };
 
-  const pushPaintSnapshot = useCallback(() => {
+  const pushHistory = useCallback(() => {
     const paint = paintCanvasRef.current;
     if (!paint) return;
-    const snap = paint.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
+    const paintData = paint
+      .getContext("2d", { willReadFrequently: true })!
+      .getImageData(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
+    const entry: HistoryEntry = {
+      paintData,
+      layers: cloneLayers(layersRef.current),
+      selectedId: selectedIdRef.current,
+    };
     historyRef.current = historyRef.current.slice(0, historyIdxRef.current + 1);
-    historyRef.current.push(snap);
-    if (historyRef.current.length > 20) historyRef.current.shift();
+    historyRef.current.push(entry);
+    if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift();
     historyIdxRef.current = historyRef.current.length - 1;
     updateUndoFlags();
   }, []);
 
-  /**
-   * Draws composite output strictly clipped to 18 official Roblox UV islands
-   * (drives BOTH 3D CanvasTexture AND 585×559 PNG download!), then draws UI guides & handles on displayCanvas.
-   */
-  const renderFrameImmediate = useCallback((runValidation = false) => {
+  const renderFrameImmediate = useCallback((runValidation = false, immediateTex = false) => {
     const paint = paintCanvasRef.current;
     const comp = compositeCanvasRef.current;
     const disp = displayCanvasRef.current;
@@ -193,10 +289,11 @@ export function RobloxShirtStudio() {
     cCtx.clearRect(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
     cCtx.drawImage(paint, 0, 0);
 
-    // Draw visible overlay decal & text layers
+    // Draw visible overlay decal & text layers with per-layer opacity
     for (const layer of layersRef.current) {
       if (!layer.visible) continue;
       cCtx.save();
+      cCtx.globalAlpha = Math.max(0.05, Math.min(1, layer.opacity));
       cCtx.translate(layer.x, layer.y);
       cCtx.rotate(layer.rotation);
       if (layer.kind === "decal") {
@@ -205,12 +302,12 @@ export function RobloxShirtStudio() {
         cCtx.font = FONT_CSS[layer.font];
         cCtx.textAlign = "center";
         cCtx.textBaseline = "middle";
-        const scaleX = layer.w / Math.max(1, cCtx.measureText(layer.text).width);
-        const scaleY = layer.h / 44;
-        const uniform = Math.max(0.2, Math.min(scaleX, scaleY));
-        cCtx.scale(uniform, uniform);
+        const textW = Math.max(1, cCtx.measureText(layer.text).width);
+        const sx = layer.w / textW;
+        const sy = layer.h / 44;
+        cCtx.scale(sx, sy);
         cCtx.lineJoin = "round";
-        cCtx.lineWidth = 6;
+        cCtx.lineWidth = 5;
         cCtx.strokeStyle = layer.stroke;
         cCtx.strokeText(layer.text, 0, 0);
         cCtx.fillStyle = layer.color;
@@ -219,7 +316,6 @@ export function RobloxShirtStudio() {
       cCtx.restore();
     }
 
-    // Optional built-in fabric fold shading overlay (source-atop so transparent skin stays untouched!)
     if (showShadingRef.current && shadingCanvasRef.current) {
       cCtx.save();
       cCtx.globalCompositeOperation = "source-atop";
@@ -227,21 +323,13 @@ export function RobloxShirtStudio() {
       cCtx.restore();
     }
 
-    // Strictly enforce 0 dead-space pixel leakage via a SINGLE union path mask
-    cCtx.save();
-    cCtx.globalCompositeOperation = "destination-in";
-    cCtx.fillStyle = "#ffffff";
-    cCtx.beginPath();
-    for (const r of ROBLOX_UV_RECTS) {
-      cCtx.rect(r.x, r.y, r.w, r.h);
-    }
-    cCtx.fill();
-    cCtx.restore();
+    // Single-path union mask guarantees alpha=0 outside 18 official Roblox UV rectangles
+    applyUvMaskPath(cCtx);
 
-    // Sync 3D mannequin texture on rAF (zero React re-renders!)
-    threeHandleRef.current?.markTextureDirty();
+    // Throttled texture upload (~12fps while dragging, instant on release/button)
+    threeHandleRef.current?.markTextureDirty(immediateTex);
 
-    // Now render editor display canvas (shaded dead space + composite + UV labels + transform gizmo)
+    // Render editor display canvas (guides & transform gizmo never baked into composite/PNG!)
     const dCtx = disp.getContext("2d")!;
     dCtx.clearRect(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
 
@@ -270,44 +358,52 @@ export function RobloxShirtStudio() {
       }
     }
 
-    // Transform selection box & corner/rotate handles for selected decal/text layer
+    // Crisp selection box, 4 corner square handles (~12px visible), and top rotation handle
     const sel = layersRef.current.find((l) => l.id === selectedIdRef.current && l.visible);
     if (sel) {
+      const rect = disp.getBoundingClientRect();
+      const cssScale = rect.width > 0 ? rect.width / ROBLOX_WIDTH : 1;
+      const handleHalf = Math.max(5, Math.min(9, 6 / cssScale));
+      const rotStem = Math.max(20, Math.min(34, 24 / cssScale));
+      const rotRadius = Math.max(6, Math.min(10, 7 / cssScale));
+
       dCtx.save();
       dCtx.translate(sel.x, sel.y);
       dCtx.rotate(sel.rotation);
+
       dCtx.strokeStyle = "#f43f5e";
-      dCtx.lineWidth = 1.6;
-      dCtx.setLineDash([4, 3]);
+      dCtx.lineWidth = Math.max(1.4, 1.8 / cssScale);
+      dCtx.setLineDash([5, 3]);
       dCtx.strokeRect(-sel.w / 2, -sel.h / 2, sel.w, sel.h);
       dCtx.setLineDash([]);
 
-      // Stem + rotation handle at top center
+      // Top rotation stem + knob
       dCtx.beginPath();
       dCtx.moveTo(0, -sel.h / 2);
-      dCtx.lineTo(0, -sel.h / 2 - 20);
+      dCtx.lineTo(0, -sel.h / 2 - rotStem);
       dCtx.stroke();
+
       dCtx.fillStyle = "#38bdf8";
       dCtx.strokeStyle = "#090b10";
-      dCtx.lineWidth = 1.5;
+      dCtx.lineWidth = Math.max(1.3, 1.5 / cssScale);
       dCtx.beginPath();
-      dCtx.arc(0, -sel.h / 2 - 20, HANDLE_RADIUS, 0, Math.PI * 2);
+      dCtx.arc(0, -sel.h / 2 - rotStem, rotRadius, 0, Math.PI * 2);
       dCtx.fill();
       dCtx.stroke();
 
-      // 4 corner resize handles
-      const corners = [
+      // 4 crisp corner square resize handles
+      const pts: [number, number][] = [
         [-sel.w / 2, -sel.h / 2],
         [sel.w / 2, -sel.h / 2],
         [sel.w / 2, sel.h / 2],
         [-sel.w / 2, sel.h / 2],
       ];
       dCtx.fillStyle = "#f8fafc";
-      for (const [cx, cy] of corners) {
-        dCtx.beginPath();
-        dCtx.arc(cx, cy, HANDLE_RADIUS - 1, 0, Math.PI * 2);
-        dCtx.fill();
-        dCtx.stroke();
+      dCtx.strokeStyle = "#e11d48";
+      dCtx.lineWidth = Math.max(1.4, 1.8 / cssScale);
+      for (const [cx, cy] of pts) {
+        dCtx.fillRect(cx - handleHalf, cy - handleHalf, handleHalf * 2, handleHalf * 2);
+        dCtx.strokeRect(cx - handleHalf, cy - handleHalf, handleHalf * 2, handleHalf * 2);
       }
       dCtx.restore();
     }
@@ -319,17 +415,23 @@ export function RobloxShirtStudio() {
   }, []);
 
   const scheduleFrame = useCallback(
-    (runValidation = false) => {
+    (runValidation = false, immediateTex = false) => {
+      if (runValidation) pendingValidationRef.current = true;
+      if (immediateTex) pendingImmediateTexRef.current = true;
       if (rafRef.current !== null) return;
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = null;
-        renderFrameImmediate(runValidation);
+        const val = pendingValidationRef.current;
+        const imm = pendingImmediateTexRef.current;
+        pendingValidationRef.current = false;
+        pendingImmediateTexRef.current = false;
+        renderFrameImmediate(val, imm);
       });
     },
     [renderFrameImmediate]
   );
 
-  // One-time initialization of canonical canvases + default Hoodie preset
+  // Initialize canonical canvases on next animation frame so initial mount never blocks hydration
   useEffect(() => {
     const paint = document.createElement("canvas");
     paint.width = ROBLOX_WIDTH;
@@ -343,33 +445,53 @@ export function RobloxShirtStudio() {
     shadingCanvasRef.current = buildShadingOverlayCanvas();
 
     renderOutfitPreset(paint, "hoodie", "shirt");
-    pushPaintSnapshot();
-    renderFrameImmediate(true);
+    const initFrame = requestAnimationFrame(() => {
+      pushHistory();
+      renderFrameImmediate(true, true);
+    });
 
+    const urls = objectUrlsRef.current;
     return () => {
+      cancelAnimationFrame(initFrame);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      for (const u of urls) URL.revokeObjectURL(u);
     };
-  }, [pushPaintSnapshot, renderFrameImmediate]);
+  }, [pushHistory, renderFrameImmediate]);
 
   useEffect(() => {
-    scheduleFrame(false);
-  }, [showGuides, showShading, garment, scheduleFrame]);
+    if (!paintCanvasRef.current) return;
+    scheduleFrame(false, true);
+  }, [showGuides, showShading, garment, uvZoom, scheduleFrame]);
+
+  const applyHistoryEntry = useCallback(
+    (entry: HistoryEntry) => {
+      const paint = paintCanvasRef.current;
+      if (!paint) return;
+      paint.getContext("2d")!.putImageData(entry.paintData, 0, 0);
+      const nextLayers = cloneLayers(entry.layers);
+      layersRef.current = nextLayers;
+      selectedIdRef.current = entry.selectedId;
+      setLayersUi(nextLayers);
+      setSelectedId(entry.selectedId);
+      updateUndoFlags();
+      renderFrameImmediate(true, true);
+    },
+    [renderFrameImmediate]
+  );
 
   const handleUndo = useCallback(() => {
-    if (historyIdxRef.current <= 0 || !paintCanvasRef.current) return;
+    if (historyIdxRef.current <= 0) return;
     historyIdxRef.current -= 1;
-    paintCanvasRef.current.getContext("2d")!.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
-    updateUndoFlags();
-    renderFrameImmediate(true);
-  }, [renderFrameImmediate]);
+    applyHistoryEntry(historyRef.current[historyIdxRef.current]);
+    setStatus("Undid last change.");
+  }, [applyHistoryEntry]);
 
   const handleRedo = useCallback(() => {
-    if (historyIdxRef.current >= historyRef.current.length - 1 || !paintCanvasRef.current) return;
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
     historyIdxRef.current += 1;
-    paintCanvasRef.current.getContext("2d")!.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
-    updateUndoFlags();
-    renderFrameImmediate(true);
-  }, [renderFrameImmediate]);
+    applyHistoryEntry(historyRef.current[historyIdxRef.current]);
+    setStatus("Redid change.");
+  }, [applyHistoryEntry]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -389,14 +511,19 @@ export function RobloxShirtStudio() {
 
   const getUvCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    const cssScale = rect.width > 0 ? rect.width / ROBLOX_WIDTH : 1;
     return {
-      x: ((e.clientX - rect.left) / rect.width) * ROBLOX_WIDTH,
-      y: ((e.clientY - rect.top) / rect.height) * ROBLOX_HEIGHT,
+      x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * ROBLOX_WIDTH,
+      y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * ROBLOX_HEIGHT,
+      cssScale,
     };
   };
 
-  // Hit-test layer handles in local rotated space (zero React state!)
-  const hitTestLayers = (pt: { x: number; y: number }): DragMode | null => {
+  // Hit-test rotated handles with >= 32px screen-equivalent invisible touch radius!
+  const hitTestLayers = (pt: { x: number; y: number; cssScale: number }): DragMode | null => {
+    const hitRadiusUv = Math.max(16, 18 / Math.max(0.25, pt.cssScale));
+    const rotStemUv = Math.max(20, Math.min(34, 24 / Math.max(0.25, pt.cssScale)));
+
     const sel = layersRef.current.find((l) => l.id === selectedIdRef.current && l.visible);
     if (sel) {
       const dx = pt.x - sel.x;
@@ -406,28 +533,20 @@ export function RobloxShirtStudio() {
       const lx = dx * cos - dy * sin;
       const ly = dx * sin + dy * cos;
 
-      // Rotate knob check
-      if (Math.hypot(lx, ly - (-sel.h / 2 - 20)) <= HANDLE_RADIUS + 6) {
+      // Top rotation handle
+      if (Math.hypot(lx, ly - (-sel.h / 2 - rotStemUv)) <= hitRadiusUv) {
         return { type: "rotate", layerId: sel.id, cx: sel.x, cy: sel.y };
       }
 
-      // Corner resize check
-      const corners = [
-        [-sel.w / 2, -sel.h / 2],
-        [sel.w / 2, -sel.h / 2],
-        [sel.w / 2, sel.h / 2],
-        [-sel.w / 2, sel.h / 2],
-      ];
-      for (const [cx, cy] of corners) {
-        if (Math.hypot(lx - cx, ly - cy) <= HANDLE_RADIUS + 6) {
+      // 4 corners in world space (exact hit test even at large rotations)
+      for (const corner of CORNERS) {
+        const cw = getCornerWorld(sel, corner);
+        if (Math.hypot(pt.x - cw.x, pt.y - cw.y) <= hitRadiusUv) {
           return {
             type: "resize",
             layerId: sel.id,
-            startW: sel.w,
-            startH: sel.h,
-            cx: sel.x,
-            cy: sel.y,
-            startDist: Math.max(8, Math.hypot(pt.x - sel.x, pt.y - sel.y)),
+            corner,
+            start: { x: sel.x, y: sel.y, w: sel.w, h: sel.h, rotation: sel.rotation },
           };
         }
       }
@@ -443,7 +562,7 @@ export function RobloxShirtStudio() {
       const sin = Math.sin(-l.rotation);
       const lx = dx * cos - dy * sin;
       const ly = dx * sin + dy * cos;
-      if (Math.abs(lx) <= l.w / 2 + 4 && Math.abs(ly) <= l.h / 2 + 4) {
+      if (Math.abs(lx) <= l.w / 2 + 8 && Math.abs(ly) <= l.h / 2 + 8) {
         return { type: "move", layerId: l.id, offsetX: pt.x - l.x, offsetY: pt.y - l.y };
       }
     }
@@ -474,7 +593,9 @@ export function RobloxShirtStudio() {
     if (symmetryRef.current) {
       const fromRect = findUvRectAt(Math.floor(from.x), Math.floor(from.y));
       if (fromRect && fromRect.group === "rightLimb") {
-        const target = ROBLOX_UV_RECTS.find((r) => r.id === fromRect.id.replace("right_limb_", "left_limb_"));
+        const target = ROBLOX_UV_RECTS.find(
+          (r) => r.id === fromRect.id.replace("right_limb_", "left_limb_")
+        );
         if (target) {
           ctx.beginPath();
           ctx.moveTo(target.x + (target.w - (from.x - fromRect.x)), target.y + (from.y - fromRect.y));
@@ -484,25 +605,24 @@ export function RobloxShirtStudio() {
       }
     }
     ctx.restore();
-    scheduleFrame(false);
+    scheduleFrame(false, false);
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getUvCoords(e);
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    // Select/Transform mode OR direct click on an existing overlay layer handle
     if (toolRef.current === "select") {
       const hit = hitTestLayers(pt);
       if (hit) {
         dragRef.current = hit;
         selectedIdRef.current = hit.layerId;
         setSelectedId(hit.layerId);
-        scheduleFrame(false);
+        scheduleFrame(false, false);
       } else {
         selectedIdRef.current = null;
         setSelectedId(null);
-        scheduleFrame(false);
+        scheduleFrame(false, false);
       }
       return;
     }
@@ -510,7 +630,7 @@ export function RobloxShirtStudio() {
     if (toolRef.current === "fill") {
       const rect = findUvRectAt(Math.floor(pt.x), Math.floor(pt.y));
       if (!rect || !paintCanvasRef.current) {
-        setStatus("Click inside one of the 18 UV panels to fill it.");
+        setStatus("Tap inside one of the 18 UV panels to fill it.");
         return;
       }
       const ctx = paintCanvasRef.current.getContext("2d")!;
@@ -520,8 +640,8 @@ export function RobloxShirtStudio() {
         const pair = ROBLOX_UV_RECTS.find((r) => r.id === rect.id.replace("right_limb_", "left_limb_"));
         if (pair) ctx.fillRect(pair.x, pair.y, pair.w, pair.h);
       }
-      pushPaintSnapshot();
-      renderFrameImmediate(true);
+      pushHistory();
+      renderFrameImmediate(true, true);
       setStatus(`Filled ${garment === "shirt" ? rect.shirtLabel : rect.pantsLabel}.`);
       return;
     }
@@ -543,14 +663,22 @@ export function RobloxShirtStudio() {
         layer.x = pt.x - drag.offsetX;
         layer.y = pt.y - drag.offsetY;
       } else if (drag.type === "resize") {
-        const curDist = Math.max(8, Math.hypot(pt.x - drag.cx, pt.y - drag.cy));
-        const ratio = Math.max(0.2, Math.min(4, curDist / drag.startDist));
-        layer.w = Math.round(drag.startW * ratio);
-        layer.h = Math.round(drag.startH * ratio);
+        const next = resizeFromCornerAnchored({
+          start: drag.start,
+          corner: drag.corner,
+          pointerX: pt.x,
+          pointerY: pt.y,
+          lockAspect: lockAspectRef.current,
+        });
+        layer.x = next.x;
+        layer.y = next.y;
+        layer.w = next.w;
+        layer.h = next.h;
       } else if (drag.type === "rotate") {
-        layer.rotation = Math.atan2(pt.y - drag.cy, pt.x - drag.cx) + Math.PI / 2;
+        const raw = Math.atan2(pt.y - drag.cy, pt.x - drag.cx) + Math.PI / 2;
+        layer.rotation = snapRotateRef.current || e.shiftKey ? snapAngleRad(raw, 15) : raw;
       }
-      scheduleFrame(false);
+      scheduleFrame(false, false);
       return;
     }
 
@@ -572,24 +700,43 @@ export function RobloxShirtStudio() {
     if (paintingRef.current) {
       paintingRef.current = false;
       lastPtRef.current = null;
-      pushPaintSnapshot();
-      renderFrameImmediate(true);
+      pushHistory();
+      renderFrameImmediate(true, true);
     }
     if (dragRef.current) {
       dragRef.current = null;
-      setLayersUi([...layersRef.current]);
-      renderFrameImmediate(true);
+      setLayersUi(cloneLayers(layersRef.current));
+      pushHistory();
+      renderFrameImmediate(true, true);
     }
   };
 
-  const syncLayers = (next: OverlayLayer[], selectId?: string | null) => {
-    layersRef.current = next;
-    setLayersUi([...next]);
+  const syncLayers = (next: OverlayLayer[], selectId?: string | null, recordHistory = true) => {
+    const cloned = cloneLayers(next);
+    layersRef.current = cloned;
+    setLayersUi(cloned);
     if (selectId !== undefined) {
       selectedIdRef.current = selectId;
       setSelectedId(selectId);
     }
-    renderFrameImmediate(true);
+    if (recordHistory) pushHistory();
+    renderFrameImmediate(true, true);
+  };
+
+  const updateSelectedLayer = (
+    updater: (layer: OverlayLayer) => OverlayLayer,
+    commitHistory = false
+  ) => {
+    if (!selectedIdRef.current) return;
+    const next = layersRef.current.map((l) => (l.id === selectedIdRef.current ? updater(l) : l));
+    layersRef.current = next;
+    setLayersUi(cloneLayers(next));
+    if (commitHistory) {
+      pushHistory();
+      renderFrameImmediate(true, true);
+    } else {
+      scheduleFrame(false, false);
+    }
   };
 
   const addDecalFromUrl = (url: string, label: string) => {
@@ -597,38 +744,46 @@ export function RobloxShirtStudio() {
     img.crossOrigin = "anonymous";
     img.onload = () => {
       const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-      const w = aspect >= 1 ? 82 : Math.round(82 * aspect);
-      const h = aspect >= 1 ? Math.round(82 / aspect) : 82;
+      const baseW = aspect >= 1 ? 92 : Math.round(92 * aspect);
+      const baseH = aspect >= 1 ? Math.round(92 / aspect) : 92;
       const layer: DecalLayer = {
-        id: `decal-${Date.now()}`,
+        id: `decal-${Date.now()}-${Math.round(Math.random() * 999)}`,
         kind: "decal",
         name: label,
         image: img,
         visible: true,
-        x: 295, // Centered on Torso Front (231+64, 74+64)
+        x: 295,
         y: 138,
-        w,
-        h,
+        w: baseW,
+        h: baseH,
+        baseW,
+        baseH,
+        opacity: 1,
         rotation: 0,
       };
       toolRef.current = "select";
       setTool("select");
-      syncLayers([...layersRef.current, layer], layer.id);
-      setStatus("Decal added to Torso Front — drag to move, corners to resize, blue knob to rotate.");
+      syncLayers([...layersRef.current, layer], layer.id, true);
+      setMobilePane("2d");
+      setStatus(
+        "Decal added on Front Torso — drag any corner to resize (opposite corner stays anchored), or use the Selected Layer controls below."
+      );
     };
+    img.onerror = () => setStatus("Could not load that decal image.");
     img.src = url;
   };
 
   const handleUploadDecal = (file?: File) => {
     if (!file) return;
     const url = URL.createObjectURL(file);
-    addDecalFromUrl(url, file.name.slice(0, 18));
+    objectUrlsRef.current.push(url);
+    addDecalFromUrl(url, file.name.slice(0, 20));
   };
 
   const handleAddText = () => {
     const clean = newText.trim() || "GG";
     const layer: TextLayer = {
-      id: `text-${Date.now()}`,
+      id: `text-${Date.now()}-${Math.round(Math.random() * 999)}`,
       kind: "text",
       name: `"${clean.slice(0, 12)}"`,
       text: clean,
@@ -636,47 +791,51 @@ export function RobloxShirtStudio() {
       stroke: newTextStroke,
       font: newTextFont,
       visible: true,
-      x: 491, // Torso Back center (427+64) or easy drag to front
-      y: 124,
-      w: 110,
-      h: 40,
+      x: 295,
+      y: 138,
+      w: 106,
+      h: 38,
+      baseW: 106,
+      baseH: 38,
+      opacity: 1,
       rotation: 0,
     };
     toolRef.current = "select";
     setTool("select");
-    syncLayers([...layersRef.current, layer], layer.id);
-    setStatus("Text layer added on Torso Back — drag anywhere on the UV map or resize with corner handles.");
+    syncLayers([...layersRef.current, layer], layer.id, true);
+    setMobilePane("2d");
+    setStatus("Text layer added on Front Torso — drag corners, rotate, or pick a 1-tap preset below.");
   };
 
   const applyPreset = (presetId: OutfitPresetId) => {
     if (!paintCanvasRef.current) return;
     renderOutfitPreset(paintCanvasRef.current, presetId, garment);
-    pushPaintSnapshot();
-    renderFrameImmediate(true);
+    pushHistory();
+    renderFrameImmediate(true, true);
     setStatus(`Applied ${presetId} starter preset (${garment}).`);
   };
 
   const runPartFill = (target: FillTarget) => {
     if (!paintCanvasRef.current) return;
     applyPartFill(paintCanvasRef.current, target, color, accentColor, pattern);
-    pushPaintSnapshot();
-    renderFrameImmediate(true);
+    pushHistory();
+    renderFrameImmediate(true, true);
     setStatus(`Filled ${target} with ${pattern} pattern.`);
   };
 
   const runSleeve = (preset: SleevePreset) => {
     if (!paintCanvasRef.current) return;
     applySleeveCutout(paintCanvasRef.current, preset);
-    pushPaintSnapshot();
-    renderFrameImmediate(true);
+    pushHistory();
+    renderFrameImmediate(true, true);
     setStatus(`Applied ${preset} sleeve cutout (transparent skin shows beneath).`);
   };
 
   const runCollar = (collar: CollarPreset) => {
     if (!paintCanvasRef.current) return;
     applyCollarCutout(paintCanvasRef.current, collar);
-    pushPaintSnapshot();
-    renderFrameImmediate(true);
+    pushHistory();
+    renderFrameImmediate(true, true);
     setStatus(`Cut ${collar} neckline transparent on torso.`);
   };
 
@@ -687,25 +846,52 @@ export function RobloxShirtStudio() {
     if (idx < 0 || nextIdx < 0 || nextIdx >= arr.length) return;
     const [item] = arr.splice(idx, 1);
     arr.splice(nextIdx, 0, item);
-    syncLayers(arr);
+    syncLayers(arr, undefined, true);
+  };
+
+  const duplicateSelected = () => {
+    const sel = layersRef.current.find((l) => l.id === selectedIdRef.current);
+    if (!sel) return;
+    const copy: OverlayLayer = {
+      ...sel,
+      id: `${sel.kind}-${Date.now()}-${Math.round(Math.random() * 999)}`,
+      name: `${sel.name} copy`,
+      x: Math.min(ROBLOX_WIDTH - 30, sel.x + 16),
+      y: Math.min(ROBLOX_HEIGHT - 30, sel.y + 16),
+    };
+    syncLayers([...layersRef.current, copy], copy.id, true);
+    setStatus(`Duplicated "${sel.name}".`);
+  };
+
+  const deleteSelected = () => {
+    if (!selectedIdRef.current) return;
+    const id = selectedIdRef.current;
+    syncLayers(
+      layersRef.current.filter((l) => l.id !== id),
+      null,
+      true
+    );
+    setStatus("Deleted selected layer.");
+  };
+
+  const handleResetAll = () => {
+    if (!paintCanvasRef.current) return;
+    renderOutfitPreset(paintCanvasRef.current, "hoodie", garment);
+    syncLayers([], null, true);
+    setUvZoom(1);
+    setStatus("Reset studio to default hoodie template.");
   };
 
   const handleDownload = () => {
     const comp = compositeCanvasRef.current;
     if (!comp) return;
-    // Guarantee zero dead-space leakage on final exported PNG
+    // Render crisp exact 585×559 RGBA PNG completely independent of DPR/CSS zoom & guides
     const out = document.createElement("canvas");
     out.width = ROBLOX_WIDTH;
     out.height = ROBLOX_HEIGHT;
-    const oCtx = out.getContext("2d", { willReadFrequently: true })!;
-    oCtx.drawImage(comp, 0, 0);
-    const img = oCtx.getImageData(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
-    const clipped = clipToUvIslands(img.data, ROBLOX_WIDTH, ROBLOX_HEIGHT);
-    oCtx.putImageData(
-      new ImageData(new Uint8ClampedArray(clipped), ROBLOX_WIDTH, ROBLOX_HEIGHT),
-      0,
-      0
-    );
+    const oCtx = out.getContext("2d")!;
+    oCtx.drawImage(comp, 0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
+    applyUvMaskPath(oCtx);
 
     out.toBlob((blob) => {
       if (!blob) return;
@@ -715,109 +901,200 @@ export function RobloxShirtStudio() {
       a.download = `roblox-classic-${garment}-585x559.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setStatus(`Downloaded exact ${ROBLOX_WIDTH}×${ROBLOX_HEIGHT} transparent PNG (${blob.size.toLocaleString()} bytes) — ready for Creator Hub.`);
+      setStatus(
+        `Downloaded exact ${ROBLOX_WIDTH}×${ROBLOX_HEIGHT} transparent PNG (${blob.size.toLocaleString()} bytes) — ready for Creator Hub.`
+      );
     }, "image/png");
+  };
+
+  const selectedLayer = layersUi.find((l) => l.id === selectedId) ?? null;
+  const selectedScalePct = selectedLayer
+    ? Math.max(10, Math.min(300, Math.round((selectedLayer.w / Math.max(1, selectedLayer.baseW)) * 100)))
+    : 100;
+  const selectedDeg = selectedLayer
+    ? Math.round((((selectedLayer.rotation * 180) / Math.PI) % 360 + 540) % 360 - 180)
+    : 0;
+
+  const setSelectedScale = (pct: number, commit = false) => {
+    const clamped = Math.max(10, Math.min(300, pct));
+    const factor = clamped / 100;
+    updateSelectedLayer(
+      (l) => ({
+        ...l,
+        w: Math.max(12, Math.round(l.baseW * factor)),
+        h: Math.max(12, Math.round(l.baseH * factor)),
+      }),
+      commit
+    );
   };
 
   return (
     <section
       aria-label="Roblox 585x559 UV Template Studio"
-      className="rounded-xl border border-[#3a222b] bg-[#110f12] overflow-hidden"
+      className="rounded-xl border border-[#3a222b] bg-[#110f12] overflow-x-clip"
     >
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2e1e25] bg-[#181317] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Sticky Quick-Action Top Bar */}
+      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-[#2e1e25] bg-[#181317] px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             id="roblox-sample-btn"
             type="button"
             onClick={() => applyPreset("hoodie")}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#f43f5e] bg-[#f43f5e]/18 px-3 py-1.5 text-xs font-medium text-[#ffe4e6] hover:bg-[#f43f5e]/30"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#f43f5e] bg-[#f43f5e]/18 px-3 text-xs font-medium text-[#ffe4e6] hover:bg-[#f43f5e]/30"
           >
             <ImageIcon className="h-3.5 w-3.5" />
-            Load Sample Image
+            <span className="hidden sm:inline">Load Sample</span>
+            <span className="sm:hidden">Sample</span>
           </button>
           <input
             ref={decalInputRef}
             type="file"
             accept="image/png,image/webp,image/jpeg"
             className="hidden"
-            onChange={(e) => handleUploadDecal(e.target.files?.[0])}
+            onChange={(e) => {
+              handleUploadDecal(e.target.files?.[0]);
+              e.target.value = "";
+            }}
           />
           <button
             id="roblox-upload-decal-btn"
             type="button"
             onClick={() => decalInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#42323a] bg-[#221b20] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#2d242a]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#42323a] bg-[#221b20] px-3 text-xs font-medium text-white hover:bg-[#2d242a]"
           >
             <Upload className="h-3.5 w-3.5" />
-            Add Logo / Decal
+            Upload Logo
           </button>
           <button
             id="roblox-sample-decal-btn"
             type="button"
             onClick={() => addDecalFromUrl("/samples/emote-frog.png", "Frog Badge")}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#3b2c33] bg-[#1b1519] px-2.5 py-1.5 text-xs text-[#e2d4da] hover:bg-[#261d22]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#3b2c33] bg-[#1b1519] px-3 text-xs text-[#e2d4da] hover:bg-[#261d22]"
           >
             + Sample Decal
           </button>
           <button
+            id="roblox-undo-btn"
             type="button"
             disabled={!canUndo}
             onClick={handleUndo}
             title="Undo (Ctrl+Z)"
-            className="rounded border border-[#382931] bg-[#211a1f] p-1.5 text-[#cbd5e1] disabled:opacity-35 hover:bg-[#2c2228]"
+            aria-label="Undo"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-[#382931] bg-[#211a1f] text-[#cbd5e1] disabled:opacity-35 hover:bg-[#2c2228]"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
           <button
+            id="roblox-redo-btn"
             type="button"
             disabled={!canRedo}
             onClick={handleRedo}
             title="Redo (Ctrl+Y)"
-            className="rounded border border-[#382931] bg-[#211a1f] p-1.5 text-[#cbd5e1] disabled:opacity-35 hover:bg-[#2c2228]"
+            aria-label="Redo"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-[#382931] bg-[#211a1f] text-[#cbd5e1] disabled:opacity-35 hover:bg-[#2c2228]"
           >
             <Redo2 className="h-3.5 w-3.5" />
           </button>
+          <button
+            id="roblox-reset-btn"
+            type="button"
+            onClick={handleResetAll}
+            title="Reset template"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded border border-[#382931] bg-[#211a1f] px-3 text-xs text-[#cbd5e1] hover:bg-[#2c2228]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Reset</span>
+          </button>
         </div>
 
-        <div className="inline-flex rounded-md border border-[#3a2831] bg-[#110d10] p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-[#3a2831] bg-[#110d10] p-0.5">
+            <button
+              id="roblox-garment-shirt"
+              type="button"
+              onClick={() => {
+                garmentRef.current = "shirt";
+                setGarment("shirt");
+                if (paintCanvasRef.current) renderOutfitPreset(paintCanvasRef.current, "hoodie", "shirt");
+                pushHistory();
+                renderFrameImmediate(true, true);
+              }}
+              className={`min-h-[40px] rounded px-3 text-xs font-medium ${
+                garment === "shirt" ? "bg-[#f43f5e] text-white" : "text-[#b89fa9] hover:text-white"
+              }`}
+            >
+              Shirt
+            </button>
+            <button
+              id="roblox-garment-pants"
+              type="button"
+              onClick={() => {
+                garmentRef.current = "pants";
+                setGarment("pants");
+                if (paintCanvasRef.current) renderOutfitPreset(paintCanvasRef.current, "hoodie", "pants");
+                pushHistory();
+                renderFrameImmediate(true, true);
+              }}
+              className={`min-h-[40px] rounded px-3 text-xs font-medium ${
+                garment === "pants" ? "bg-[#f43f5e] text-white" : "text-[#b89fa9] hover:text-white"
+              }`}
+            >
+              Pants
+            </button>
+          </div>
+
           <button
-            id="roblox-garment-shirt"
+            id="roblox-desktop-3d-toggle"
             type="button"
-            onClick={() => {
-              garmentRef.current = "shirt";
-              setGarment("shirt");
-              if (paintCanvasRef.current) renderOutfitPreset(paintCanvasRef.current, "hoodie", "shirt");
-              pushPaintSnapshot();
-              renderFrameImmediate(true);
-            }}
-            className={`rounded px-3 py-1 text-xs font-medium ${
-              garment === "shirt" ? "bg-[#f43f5e] text-white" : "text-[#b89fa9] hover:text-white"
-            }`}
+            onClick={() => setShow3DDesktop((v) => !v)}
+            className="hidden xl:inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#3a2831] bg-[#211a1f] px-3 text-xs font-medium text-[#e2d4da] hover:bg-[#2c2228]"
           >
-            Classic Shirt
+            {show3DDesktop ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            {show3DDesktop ? "Hide 3D" : "Show 3D"}
           </button>
+
           <button
-            id="roblox-garment-pants"
+            id="roblox-topbar-download-btn"
             type="button"
-            onClick={() => {
-              garmentRef.current = "pants";
-              setGarment("pants");
-              if (paintCanvasRef.current) renderOutfitPreset(paintCanvasRef.current, "hoodie", "pants");
-              pushPaintSnapshot();
-              renderFrameImmediate(true);
-            }}
-            className={`rounded px-3 py-1 text-xs font-medium ${
-              garment === "pants" ? "bg-[#f43f5e] text-white" : "text-[#b89fa9] hover:text-white"
-            }`}
+            onClick={handleDownload}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#f43f5e] px-3.5 text-xs font-semibold text-white hover:bg-[#fb7185]"
           >
-            Classic Pants
+            <Download className="h-3.5 w-3.5" />
+            <span>PNG</span>
           </button>
         </div>
       </div>
 
-      {/* Main 3-Column Studio Grid: Controls Drawer | 2D UV Canvas | Live 3D R6 Avatar */}
-      <div className="grid grid-cols-1 xl:grid-cols-[270px_1fr_330px]">
+      {/* Mobile 2D Editor / 3D Preview Tab Toggle */}
+      <div className="grid grid-cols-2 border-b border-[#2e1e25] bg-[#140f13] p-1.5 gap-1.5 xl:hidden">
+        <button
+          id="roblox-mobile-tab-2d"
+          type="button"
+          onClick={() => setMobilePane("2d")}
+          className={`min-h-[44px] rounded-md text-xs font-semibold transition-colors ${
+            mobilePane === "2d" ? "bg-[#f43f5e] text-white" : "bg-[#1e171c] text-[#c0aeb5]"
+          }`}
+        >
+          2D Editor (585×559)
+        </button>
+        <button
+          id="roblox-mobile-tab-3d"
+          type="button"
+          onClick={() => setMobilePane("3d")}
+          className={`min-h-[44px] rounded-md text-xs font-semibold transition-colors ${
+            mobilePane === "3d" ? "bg-[#f43f5e] text-white" : "bg-[#1e171c] text-[#c0aeb5]"
+          }`}
+        >
+          3D Preview (R6)
+        </button>
+      </div>
+
+      {/* Main Responsive Studio Grid */}
+      <div
+        className={`grid grid-cols-1 ${
+          show3DDesktop ? "xl:grid-cols-[260px_1fr_320px]" : "xl:grid-cols-[260px_1fr]"
+        }`}
+      >
         {/* Left Design / Layers / Cutouts Panel */}
         <aside className="flex flex-col border-b border-[#2e1e25] bg-[#151014] xl:border-b-0 xl:border-r">
           <div className="grid grid-cols-3 border-b border-[#2e1e25] text-[11px] font-semibold">
@@ -833,7 +1110,7 @@ export function RobloxShirtStudio() {
                 id={`roblox-tab-${t.id}`}
                 type="button"
                 onClick={() => setActiveTab(t.id)}
-                className={`py-2.5 transition-colors ${
+                className={`min-h-[44px] transition-colors ${
                   activeTab === t.id
                     ? "border-b-2 border-[#f43f5e] bg-[#1d151b] text-white"
                     : "text-[#a9949d] hover:text-white"
@@ -857,7 +1134,7 @@ export function RobloxShirtStudio() {
                         key={p}
                         type="button"
                         onClick={() => applyPreset(p)}
-                        className="rounded border border-[#3a2831] bg-[#20181e] py-1.5 text-[11px] font-medium capitalize text-[#e2d4da] hover:border-[#f43f5e] hover:text-white"
+                        className="min-h-[40px] rounded border border-[#3a2831] bg-[#20181e] text-[11px] font-medium capitalize text-[#e2d4da] hover:border-[#f43f5e] hover:text-white"
                       >
                         {p}
                       </button>
@@ -869,7 +1146,7 @@ export function RobloxShirtStudio() {
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-[#b89fa9]">
                     Part Fill &amp; Patterns
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {SWATCHES.map((s) => (
                       <button
                         key={s}
@@ -877,26 +1154,26 @@ export function RobloxShirtStudio() {
                         aria-label={`Color ${s}`}
                         onClick={() => setColor(s)}
                         style={{ backgroundColor: s }}
-                        className={`h-5 w-5 rounded-full border-2 ${
+                        className={`h-7 w-7 rounded-full border-2 ${
                           color === s ? "border-white scale-110" : "border-transparent"
                         }`}
                       />
                     ))}
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <label className="flex items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-2 py-1">
+                    <label className="flex min-h-[40px] items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-2">
                       <span className="text-[#c4b1b9]">Base</span>
-                      <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-4 w-5 bg-transparent cursor-pointer" />
+                      <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-5 w-6 bg-transparent cursor-pointer" />
                     </label>
-                    <label className="flex items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-2 py-1">
+                    <label className="flex min-h-[40px] items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-2">
                       <span className="text-[#c4b1b9]">Accent</span>
-                      <input type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-4 w-5 bg-transparent cursor-pointer" />
+                      <input type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-5 w-6 bg-transparent cursor-pointer" />
                     </label>
                   </div>
                   <select
                     value={pattern}
                     onChange={(e) => setPattern(e.target.value as PatternStyle)}
-                    className="w-full rounded border border-[#35242d] bg-[#1e171c] px-2.5 py-1.5 text-xs text-white"
+                    className="min-h-[44px] w-full rounded border border-[#35242d] bg-[#1e171c] px-2.5 text-xs text-white"
                   >
                     <option value="solid">Solid Color</option>
                     <option value="stripes">Horizontal Stripes</option>
@@ -905,13 +1182,13 @@ export function RobloxShirtStudio() {
                     <option value="checkers">Flannel Checkers</option>
                   </select>
                   <div className="grid grid-cols-3 gap-1.5">
-                    <button type="button" onClick={() => runPartFill("all")} className="rounded border border-[#3a2831] bg-[#221920] py-1.5 text-[11px] text-white hover:bg-[#2e222b]">
+                    <button type="button" onClick={() => runPartFill("all")} className="min-h-[40px] rounded border border-[#3a2831] bg-[#221920] text-[11px] text-white hover:bg-[#2e222b]">
                       All
                     </button>
-                    <button type="button" onClick={() => runPartFill("torso")} className="rounded border border-[#3a2831] bg-[#221920] py-1.5 text-[11px] text-white hover:bg-[#2e222b]">
+                    <button type="button" onClick={() => runPartFill("torso")} className="min-h-[40px] rounded border border-[#3a2831] bg-[#221920] text-[11px] text-white hover:bg-[#2e222b]">
                       {garment === "shirt" ? "Torso" : "Hips"}
                     </button>
-                    <button type="button" onClick={() => runPartFill("limbs")} className="rounded border border-[#3a2831] bg-[#221920] py-1.5 text-[11px] text-white hover:bg-[#2e222b]">
+                    <button type="button" onClick={() => runPartFill("limbs")} className="min-h-[40px] rounded border border-[#3a2831] bg-[#221920] text-[11px] text-white hover:bg-[#2e222b]">
                       {garment === "shirt" ? "Sleeves" : "Legs"}
                     </button>
                   </div>
@@ -963,27 +1240,27 @@ export function RobloxShirtStudio() {
                     value={newText}
                     onChange={(e) => setNewText(e.target.value)}
                     placeholder="Team name or #"
-                    className="w-full rounded border border-[#3d2a34] bg-[#120e11] px-2.5 py-1.5 text-xs text-white"
+                    className="min-h-[40px] w-full rounded border border-[#3d2a34] bg-[#120e11] px-2.5 text-xs text-white"
                   />
                   <div className="grid grid-cols-3 gap-1.5">
                     <select
                       value={newTextFont}
                       onChange={(e) => setNewTextFont(e.target.value as TextLayer["font"])}
-                      className="col-span-1 rounded border border-[#3d2a34] bg-[#120e11] px-1.5 py-1 text-[11px] text-white"
+                      className="col-span-1 min-h-[40px] rounded border border-[#3d2a34] bg-[#120e11] px-1.5 text-[11px] text-white"
                     >
                       <option value="condensed">Bold</option>
                       <option value="sans">Sans</option>
                       <option value="mono">Mono</option>
                       <option value="serif">Serif</option>
                     </select>
-                    <input type="color" title="Text color" value={newTextColor} onChange={(e) => setNewTextColor(e.target.value)} className="h-7 w-full rounded bg-transparent cursor-pointer" />
-                    <input type="color" title="Outline color" value={newTextStroke} onChange={(e) => setNewTextStroke(e.target.value)} className="h-7 w-full rounded bg-transparent cursor-pointer" />
+                    <input type="color" title="Text color" value={newTextColor} onChange={(e) => setNewTextColor(e.target.value)} className="h-10 w-full rounded bg-transparent cursor-pointer" />
+                    <input type="color" title="Outline color" value={newTextStroke} onChange={(e) => setNewTextStroke(e.target.value)} className="h-10 w-full rounded bg-transparent cursor-pointer" />
                   </div>
                   <button
                     id="roblox-add-text-btn"
                     type="button"
                     onClick={handleAddText}
-                    className="w-full rounded bg-[#f43f5e] py-1.5 text-xs font-semibold text-white hover:bg-[#fb7185]"
+                    className="min-h-[44px] w-full rounded bg-[#f43f5e] text-xs font-semibold text-white hover:bg-[#fb7185]"
                   >
                     + Add Text to Canvas
                   </button>
@@ -991,7 +1268,7 @@ export function RobloxShirtStudio() {
 
                 {layersUi.length === 0 ? (
                   <p className="py-4 text-center text-[11px] text-[#9c8791]">
-                    No decals or text layers yet. Add a logo or text above — then drag, resize &amp; rotate on the UV map.
+                    No decals or text layers yet. Upload a logo or add text above.
                   </p>
                 ) : (
                   <div className="space-y-1.5">
@@ -1001,10 +1278,11 @@ export function RobloxShirtStudio() {
                         onClick={() => {
                           selectedIdRef.current = layer.id;
                           setSelectedId(layer.id);
+                          toolRef.current = "select";
                           setTool("select");
-                          scheduleFrame(false);
+                          scheduleFrame(false, false);
                         }}
-                        className={`flex cursor-pointer items-center justify-between gap-1 rounded border px-2 py-1.5 text-xs ${
+                        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-1 rounded border px-2 py-1 text-xs ${
                           selectedId === layer.id
                             ? "border-[#f43f5e] bg-[#f43f5e]/15 text-white"
                             : "border-[#32232b] bg-[#1a1418] text-[#cbd5e1]"
@@ -1012,34 +1290,39 @@ export function RobloxShirtStudio() {
                       >
                         <span className="truncate font-medium">{layer.name}</span>
                         <div className="flex items-center gap-0.5 shrink-0">
-                          <button type="button" title="Move Up" onClick={(e) => { e.stopPropagation(); moveLayer(layer.id, 1); }} className="p-1 hover:text-white"><ArrowUp className="h-3 w-3" /></button>
-                          <button type="button" title="Move Down" onClick={(e) => { e.stopPropagation(); moveLayer(layer.id, -1); }} className="p-1 hover:text-white"><ArrowDown className="h-3 w-3" /></button>
+                          <button type="button" title="Bring Forward" aria-label="Bring forward" onClick={(e) => { e.stopPropagation(); moveLayer(layer.id, 1); }} className="flex h-8 w-8 items-center justify-center rounded hover:bg-white/10"><ArrowUp className="h-3 w-3" /></button>
+                          <button type="button" title="Send Backward" aria-label="Send backward" onClick={(e) => { e.stopPropagation(); moveLayer(layer.id, -1); }} className="flex h-8 w-8 items-center justify-center rounded hover:bg-white/10"><ArrowDown className="h-3 w-3" /></button>
                           <button
                             type="button"
                             title="Toggle Visibility"
+                            aria-label="Toggle visibility"
                             onClick={(e) => {
                               e.stopPropagation();
                               syncLayers(
                                 layersRef.current.map((l) =>
                                   l.id === layer.id ? { ...l, visible: !l.visible } : l
-                                )
+                                ),
+                                undefined,
+                                true
                               );
                             }}
-                            className="p-1 hover:text-white"
+                            className="flex h-8 w-8 items-center justify-center rounded hover:bg-white/10"
                           >
                             {layer.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                           </button>
                           <button
                             type="button"
                             title="Delete Layer"
+                            aria-label="Delete layer"
                             onClick={(e) => {
                               e.stopPropagation();
                               syncLayers(
                                 layersRef.current.filter((l) => l.id !== layer.id),
-                                selectedId === layer.id ? null : selectedId
+                                selectedId === layer.id ? null : selectedId,
+                                true
                               );
                             }}
-                            className="p-1 text-rose-400 hover:text-rose-300"
+                            className="flex h-8 w-8 items-center justify-center rounded text-rose-400 hover:bg-rose-500/15"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -1058,13 +1341,13 @@ export function RobloxShirtStudio() {
                     Sleeve / Leg Cutouts
                   </p>
                   <div className="mt-2 grid grid-cols-1 gap-1.5">
-                    <button type="button" onClick={() => applyPreset("hoodie")} className="rounded border border-[#3a2831] bg-[#20181e] px-3 py-2 text-left text-xs text-white hover:border-[#f43f5e]">
+                    <button type="button" onClick={() => applyPreset("hoodie")} className="min-h-[44px] rounded border border-[#3a2831] bg-[#20181e] px-3 text-left text-xs text-white hover:border-[#f43f5e]">
                       Long Sleeve (Reset Full)
                     </button>
-                    <button type="button" onClick={() => runSleeve("short")} className="rounded border border-[#3a2831] bg-[#20181e] px-3 py-2 text-left text-xs text-white hover:border-[#f43f5e]">
+                    <button type="button" onClick={() => runSleeve("short")} className="min-h-[44px] rounded border border-[#3a2831] bg-[#20181e] px-3 text-left text-xs text-white hover:border-[#f43f5e]">
                       Short Sleeve (Cut Lower 52%)
                     </button>
-                    <button type="button" onClick={() => runSleeve("tank")} className="rounded border border-[#3a2831] bg-[#20181e] px-3 py-2 text-left text-xs text-white hover:border-[#f43f5e]">
+                    <button type="button" onClick={() => runSleeve("tank")} className="min-h-[44px] rounded border border-[#3a2831] bg-[#20181e] px-3 text-left text-xs text-white hover:border-[#f43f5e]">
                       Tank / Sleeveless (Bare Arms)
                     </button>
                   </div>
@@ -1075,21 +1358,21 @@ export function RobloxShirtStudio() {
                     Neckline / Collar Cutouts
                   </p>
                   <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    <button type="button" onClick={() => runCollar("crew")} className="rounded border border-[#3a2831] bg-[#20181e] py-2 text-xs text-white hover:border-[#f43f5e]">
+                    <button type="button" onClick={() => runCollar("crew")} className="min-h-[44px] rounded border border-[#3a2831] bg-[#20181e] text-xs text-white hover:border-[#f43f5e]">
                       Crew Neck
                     </button>
-                    <button type="button" onClick={() => runCollar("vneck")} className="rounded border border-[#3a2831] bg-[#20181e] py-2 text-xs text-white hover:border-[#f43f5e]">
+                    <button type="button" onClick={() => runCollar("vneck")} className="min-h-[44px] rounded border border-[#3a2831] bg-[#20181e] text-xs text-white hover:border-[#f43f5e]">
                       V-Neck
                     </button>
                   </div>
                 </div>
 
                 <div className="space-y-2 border-t border-[#2b1d24] pt-3">
-                  <label className="flex cursor-pointer items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-3 py-2 text-xs text-white">
+                  <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-3 text-xs text-white">
                     <span>Fabric Fold Shading</span>
                     <input type="checkbox" checked={showShading} onChange={(e) => setShowShading(e.target.checked)} className="h-4 w-4 accent-[#f43f5e]" />
                   </label>
-                  <label className="flex cursor-pointer items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-3 py-2 text-xs text-white">
+                  <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded border border-[#35242d] bg-[#1e171c] px-3 text-xs text-white">
                     <span>Mirror Right → Left Limb</span>
                     <input type="checkbox" checked={symmetry} onChange={(e) => setSymmetry(e.target.checked)} className="h-4 w-4 accent-[#f43f5e]" />
                   </label>
@@ -1099,15 +1382,15 @@ export function RobloxShirtStudio() {
           </div>
         </aside>
 
-        {/* Center 2D 585×559 Locked UV Canvas */}
-        <div className="flex flex-col gap-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#2d2027] bg-[#181318] px-3 py-2">
+        {/* Center 2D 585×559 Locked UV Canvas + Selected Layer Control Bar */}
+        <div className={`${mobilePane === "2d" ? "flex" : "hidden"} xl:flex flex-col gap-3 p-3 sm:p-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#2d2027] bg-[#181318] p-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: "select", label: "Move/Resize", icon: MousePointer2 },
                   { id: "brush", label: "Brush", icon: Brush },
-                  { id: "fill", label: "Fill Panel", icon: PaintBucket },
+                  { id: "fill", label: "Fill", icon: PaintBucket },
                   { id: "eraser", label: "Erase", icon: Eraser },
                 ] as const
               ).map(({ id, label, icon: Icon }) => (
@@ -1119,7 +1402,7 @@ export function RobloxShirtStudio() {
                     toolRef.current = id;
                     setTool(id);
                   }}
-                  className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded border px-3 text-xs font-medium ${
                     tool === id
                       ? "border-[#f43f5e] bg-[#f43f5e]/20 text-white"
                       : "border-[#382931] bg-[#211a1f] text-[#c0aeb5] hover:text-white"
@@ -1131,29 +1414,49 @@ export function RobloxShirtStudio() {
               ))}
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] text-[#c4b1b9]">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} className="accent-[#f43f5e]" />
-                UV Guides
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#c4b1b9]">
+              <div className="inline-flex items-center gap-1 rounded border border-[#382931] bg-[#140f13] p-0.5">
+                <button
+                  type="button"
+                  aria-label="Zoom out UV canvas"
+                  onClick={() => setUvZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
+                  className="flex h-9 w-9 items-center justify-center rounded text-[#c0aeb5] hover:bg-[#241b22] hover:text-white"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUvZoom(1)}
+                  className="h-9 px-2 font-mono text-[11px] text-white hover:bg-[#241b22] rounded"
+                >
+                  {Math.round(uvZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom in UV canvas"
+                  onClick={() => setUvZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+                  className="flex h-9 w-9 items-center justify-center rounded text-[#c0aeb5] hover:bg-[#241b22] hover:text-white"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fit UV canvas"
+                  onClick={() => setUvZoom(1)}
+                  className="flex h-9 items-center gap-1 px-2 rounded text-[#c0aeb5] hover:bg-[#241b22] hover:text-white"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  Fit
+                </button>
+              </div>
+              <label className="inline-flex min-h-[40px] items-center gap-1.5 cursor-pointer px-1">
+                <input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} className="h-4 w-4 accent-[#f43f5e]" />
+                Guides
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!paintCanvasRef.current) return;
-                  paintCanvasRef.current.getContext("2d")!.clearRect(0, 0, ROBLOX_WIDTH, ROBLOX_HEIGHT);
-                  pushPaintSnapshot();
-                  syncLayers([], null);
-                  setStatus("Cleared canvas to transparent 585×559 PNG.");
-                }}
-                title="Clear all"
-                className="rounded border border-[#382931] bg-[#211a1f] p-1 text-[#c0aeb5] hover:text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
 
-          <div className="flex items-center justify-center rounded-lg border border-[#2d2027] checker-bg p-3 overflow-auto">
+          <div className="flex items-center justify-center rounded-lg border border-[#2d2027] checker-bg p-3 overflow-auto touch-pan-x touch-pan-y">
             <canvas
               ref={displayCanvasRef}
               id="roblox-uv-canvas"
@@ -1163,11 +1466,228 @@ export function RobloxShirtStudio() {
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
-              className={`w-full max-w-[585px] h-auto rounded border border-[#3d2d35] shadow-2xl touch-none select-none ${
+              style={{
+                width: `${Math.round(ROBLOX_WIDTH * uvZoom)}px`,
+                maxWidth: uvZoom <= 1 ? "100%" : "none",
+              }}
+              className={`h-auto rounded border border-[#3d2d35] shadow-md touch-none select-none ${
                 tool === "select" ? "cursor-move" : "cursor-crosshair"
               }`}
             />
           </div>
+
+          {/* Selected Layer Precision Control Bar */}
+          {selectedLayer ? (
+            <div
+              id="roblox-layer-controls"
+              aria-label="Selected Layer Controls"
+              className="rounded-lg border border-[#4a2634] bg-[#181217] p-3.5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-white">
+                    Selected: <span className="text-[#fda4af]">{selectedLayer.name}</span>
+                  </p>
+                  <p className="font-mono text-[10px] text-[#b4a3ab]">
+                    {Math.round(selectedLayer.w)}×{Math.round(selectedLayer.h)}px · x={Math.round(selectedLayer.x)}, y={Math.round(selectedLayer.y)} · {selectedDeg}°
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    id="roblox-lock-aspect-btn"
+                    type="button"
+                    onClick={() => setLockAspect((v) => !v)}
+                    className={`inline-flex min-h-[38px] items-center gap-1 rounded border px-2.5 text-[11px] font-medium ${
+                      lockAspect
+                        ? "border-[#f43f5e] bg-[#f43f5e]/20 text-white"
+                        : "border-[#3a2831] bg-[#211a1f] text-[#b89fa9]"
+                    }`}
+                  >
+                    {lockAspect ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                    Lock Aspect
+                  </button>
+                  <button
+                    id="roblox-snap-rotate-btn"
+                    type="button"
+                    onClick={() => setSnapRotate((v) => !v)}
+                    className={`inline-flex min-h-[38px] items-center rounded border px-2.5 text-[11px] font-medium ${
+                      snapRotate
+                        ? "border-sky-400 bg-sky-500/20 text-sky-100"
+                        : "border-[#3a2831] bg-[#211a1f] text-[#b89fa9]"
+                    }`}
+                  >
+                    15° Snap
+                  </button>
+                </div>
+              </div>
+
+              {/* Scale, Rotation & Opacity Sliders */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#d6c5cc]">
+                    <label htmlFor="roblox-scale-slider">Scale</label>
+                    <span className="font-mono">{selectedScalePct}%</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      id="roblox-scale-minus"
+                      type="button"
+                      aria-label="Decrease scale"
+                      onClick={() => setSelectedScale(selectedScalePct - 10, true)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-[#3a2831] bg-[#221a20] text-sm font-bold text-white hover:bg-[#30242c]"
+                    >
+                      -
+                    </button>
+                    <input
+                      id="roblox-scale-slider"
+                      type="range"
+                      min={10}
+                      max={300}
+                      value={selectedScalePct}
+                      onChange={(e) => setSelectedScale(Number(e.target.value), false)}
+                      onPointerUp={(e) => setSelectedScale(Number((e.target as HTMLInputElement).value), true)}
+                      style={{ "--slider-accent": "#f43f5e" } as React.CSSProperties}
+                      className="studio-slider flex-1"
+                    />
+                    <button
+                      id="roblox-scale-plus"
+                      type="button"
+                      aria-label="Increase scale"
+                      onClick={() => setSelectedScale(selectedScalePct + 10, true)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-[#3a2831] bg-[#221a20] text-sm font-bold text-white hover:bg-[#30242c]"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#d6c5cc]">
+                    <label htmlFor="roblox-rotate-slider">Rotation</label>
+                    <button
+                      id="roblox-rotate-reset"
+                      type="button"
+                      onClick={() => updateSelectedLayer((l) => ({ ...l, rotation: 0 }), true)}
+                      className="font-mono text-[#fda4af] hover:underline"
+                    >
+                      {selectedDeg}° (Reset)
+                    </button>
+                  </div>
+                  <input
+                    id="roblox-rotate-slider"
+                    type="range"
+                    min={-180}
+                    max={180}
+                    value={selectedDeg}
+                    onChange={(e) => {
+                      const raw = (Number(e.target.value) * Math.PI) / 180;
+                      const rad = snapRotateRef.current ? snapAngleRad(raw, 15) : raw;
+                      updateSelectedLayer((l) => ({ ...l, rotation: rad }), false);
+                    }}
+                    onPointerUp={(e) => {
+                      const raw = (Number((e.target as HTMLInputElement).value) * Math.PI) / 180;
+                      const rad = snapRotateRef.current ? snapAngleRad(raw, 15) : raw;
+                      updateSelectedLayer((l) => ({ ...l, rotation: rad }), true);
+                    }}
+                    style={{ "--slider-accent": "#38bdf8" } as React.CSSProperties}
+                    className="studio-slider mt-2 w-full"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#d6c5cc]">
+                    <label htmlFor="roblox-opacity-slider">Opacity</label>
+                    <span className="font-mono">{Math.round(selectedLayer.opacity * 100)}%</span>
+                  </div>
+                  <input
+                    id="roblox-opacity-slider"
+                    type="range"
+                    min={10}
+                    max={100}
+                    value={Math.round(selectedLayer.opacity * 100)}
+                    onChange={(e) =>
+                      updateSelectedLayer((l) => ({ ...l, opacity: Number(e.target.value) / 100 }), false)
+                    }
+                    onPointerUp={(e) =>
+                      updateSelectedLayer(
+                        (l) => ({ ...l, opacity: Number((e.target as HTMLInputElement).value) / 100 }),
+                        true
+                      )
+                    }
+                    style={{ "--slider-accent": "#f43f5e" } as React.CSSProperties}
+                    className="studio-slider mt-2 w-full"
+                  />
+                </div>
+              </div>
+
+              {/* 1-Tap UV Placement Presets */}
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[#2d1e26] pt-2.5">
+                <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-[#b4a3ab]">
+                  Quick Place:
+                </span>
+                {PLACEMENT_PRESETS.map((panel) => (
+                  <button
+                    key={panel.id}
+                    id={`roblox-place-${panel.id}`}
+                    type="button"
+                    onClick={() => {
+                      updateSelectedLayer((l) => {
+                        const fit = fitInsidePanel(l.baseW, l.baseH, panel);
+                        return { ...l, ...fit };
+                      }, true);
+                      setStatus(`Centered "${selectedLayer.name}" inside ${panel.label}.`);
+                    }}
+                    className="min-h-[38px] rounded border border-[#3c2a33] bg-[#221920] px-2.5 text-[11px] font-medium text-[#f1dce4] hover:border-[#f43f5e] hover:text-white"
+                  >
+                    {panel.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Layer Stack Actions */}
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[#2d1e26] pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => moveLayer(selectedLayer.id, 1)}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded border border-[#382931] bg-[#211a1f] px-2.5 text-[11px] text-[#e2d4da] hover:bg-[#2d232b]"
+                >
+                  <ArrowUp className="h-3 w-3" />
+                  Bring Forward
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moveLayer(selectedLayer.id, -1)}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded border border-[#382931] bg-[#211a1f] px-2.5 text-[11px] text-[#e2d4da] hover:bg-[#2d232b]"
+                >
+                  <ArrowDown className="h-3 w-3" />
+                  Send Backward
+                </button>
+                <button
+                  id="roblox-duplicate-btn"
+                  type="button"
+                  onClick={duplicateSelected}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded border border-[#382931] bg-[#211a1f] px-2.5 text-[11px] text-[#e2d4da] hover:bg-[#2d232b]"
+                >
+                  <Copy className="h-3 w-3" />
+                  Duplicate
+                </button>
+                <button
+                  id="roblox-delete-layer-btn"
+                  type="button"
+                  onClick={deleteSelected}
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded border border-[#5c2535] bg-[#2a121a] px-2.5 text-[11px] font-medium text-[#fda4af] hover:bg-[#3a1824]"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-[#34242c] bg-[#140f13] px-3 py-2.5 text-[11px] text-[#b4a3ab]">
+              Tip: Add a logo decal (or tap an existing decal/text layer in Move/Resize mode) to unlock Scale, Rotation, Opacity, and 1-tap Torso/Sleeve placement presets.
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#b4a3ab]">
             <span className="font-mono">{hoverLabel}</span>
@@ -1178,17 +1698,21 @@ export function RobloxShirtStudio() {
           </div>
         </div>
 
-        {/* Right 60fps 3D R6 Avatar + Pre-Flight Check */}
-        <aside className="flex flex-col gap-4 border-t border-[#2e1e25] bg-[#161115] p-4 xl:border-t-0 xl:border-l">
+        {/* Right On-Demand 3D R6 Avatar + Pre-Flight Check */}
+        <aside
+          className={`${
+            mobilePane === "3d" ? "flex" : "hidden"
+          } ${show3DDesktop ? "xl:flex" : "xl:hidden"} flex-col gap-4 border-t border-[#2e1e25] bg-[#161115] p-4 xl:border-t-0 xl:border-l`}
+        >
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#f3e4ea]">
               <Layers className="h-3.5 w-3.5 text-[#f43f5e]" />
               3D R6 Avatar Preview
             </span>
-            <span className="font-mono text-[10px] text-[#c0aeb5]">Drag 360°</span>
+            <span className="font-mono text-[10px] text-[#c0aeb5]">On-Demand · 360°</span>
           </div>
 
-          <Roblox3DPreview
+          <LazyRoblox3DPreview
             textureCanvasRef={compositeCanvasRef}
             garment={garment}
             skinColor="#e8c49a"
@@ -1229,7 +1753,7 @@ export function RobloxShirtStudio() {
             id="roblox-download-btn"
             type="button"
             onClick={handleDownload}
-            className="mt-auto flex w-full items-center justify-center gap-2 rounded-md bg-[#f43f5e] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#fb7185]"
+            className="mt-auto flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-[#f43f5e] px-4 text-xs font-semibold text-white hover:bg-[#fb7185]"
           >
             <Download className="h-3.5 w-3.5" />
             Download Transparent 585×559 PNG
@@ -1237,7 +1761,7 @@ export function RobloxShirtStudio() {
         </aside>
       </div>
 
-      <div className="border-t border-[#2e1e25] bg-[#0d0a0c] px-4 py-2 text-[11px] text-[#b4a3ab]">
+      <div className="rounded-b-xl border-t border-[#2e1e25] bg-[#0d0a0c] px-4 py-2 text-[11px] text-[#b4a3ab]">
         <span id="roblox-status">{status}</span>
       </div>
     </section>

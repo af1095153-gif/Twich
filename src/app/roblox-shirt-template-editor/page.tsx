@@ -9,13 +9,13 @@ import {
   type HowToStep,
 } from "@/lib/json-ld";
 import { JsonLdScript } from "@/components/JsonLdScript";
-import { RobloxShirtStudio } from "@/components/tools/RobloxShirtStudio";
+import { RobloxShirtStudioLoader } from "@/components/tools/RobloxShirtStudioLoader";
 import { RelatedTools } from "@/components/RelatedTools";
 import { ROBLOX_UV_RECTS } from "@/lib/roblox-uv";
 
-const TITLE = "Roblox Shirt Template Editor — 585x559 PNG & 3D Preview";
+const TITLE = "Roblox Shirt Maker & 585×559 Template Editor (3D Preview)";
 const DESCRIPTION =
-  "Paint Roblox classic shirts and pants on a locked 585x559 transparent PNG UV map. Inspect every seam on a 3D R6 mannequin before spending Robux.";
+  "Design classic Roblox shirts and pants with our free 585×559 template editor. Place logos, anchor-resize corners, inspect in 3D, and export PNG.";
 
 export const metadata = buildPageMetadata({
   title: TITLE,
@@ -94,15 +94,15 @@ export default function RobloxShirtPage() {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
       <JsonLdScript
         data={buildWebAppSchema({
-          name: "Roblox 585x559 Classic Shirt & Pants UV Studio",
+          name: "Roblox Shirt Maker & 585×559 Template Editor",
           path: "/roblox-shirt-template-editor",
           description: DESCRIPTION,
           featureList: [
             "Official 585x559 Classic Shirt and Pants UV canvas",
             "Ready-made Hoodie, Varsity, Jersey, Camo, and Flannel presets",
-            "Draggable, resizable, rotatable Logo Decal and Text layers",
-            "Crew/V-Neck and Short/Tank transparent cutouts plus fabric fold shading",
-            "60fps 3D R6 mannequin preview via lazy-loaded Three.js",
+            "Opposite-corner-anchored resize handles, Lock Aspect Ratio, and 15° rotation snap",
+            "Selected Layer Control Bar with Scale, Rotation, Opacity, and Torso/Sleeve quick presets",
+            "On-demand 3D R6 mannequin preview via lazy-loaded Three.js",
             "Locked dead-space clipping and Creator Hub upload validator",
           ],
         })}
@@ -120,7 +120,7 @@ export default function RobloxShirtPage() {
       <JsonLdScript
         data={buildBreadcrumbSchema([
           { name: "Studio", path: "/" },
-          { name: "Roblox Shirt Studio", path: "/roblox-shirt-template-editor" },
+          { name: "Roblox Shirt Maker", path: "/roblox-shirt-template-editor" },
         ])}
       />
       <JsonLdScript data={buildFaqSchema(FAQS)} />
@@ -128,21 +128,21 @@ export default function RobloxShirtPage() {
       <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#b4a3ab]">
         <Link href="/" className="hover:text-white">Inpainter Studio</Link>
         <span>/</span>
-        <span className="text-[#fda4af]">Roblox Shirt Template Editor</span>
+        <span className="text-[#fda4af]">Roblox Shirt Maker</span>
       </nav>
 
       <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Roblox Classic Shirt &amp; Pants 585×559 UV Studio
+          Free Roblox Shirt Maker &amp; Template Editor
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#c4b1b9]">
-          Design classic Roblox clothes with starter outfits, part patterns, draggable logo decals,
-          text layers, neck/sleeve cutouts, and a 60fps 3D R6 mannequin preview. Exports an exact
-          585×559 transparent PNG with guides excluded automatically.
+          Design classic Roblox shirts and pants with starter outfits, part patterns, anchored
+          corner resizing, precision layer controls, neck/sleeve cutouts, and an on-demand 3D R6
+          mannequin preview. Exports an exact 585×559 transparent PNG.
         </p>
       </div>
 
-      <RobloxShirtStudio />
+      <RobloxShirtStudioLoader />
 
       <div className="mt-14 space-y-12">
         {/* Spec & UV Layout Table */}

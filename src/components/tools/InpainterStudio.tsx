@@ -8,6 +8,7 @@ import {
   Eye,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
   Move,
   Redo2,
   RotateCcw,
@@ -15,6 +16,7 @@ import {
   SplitSquareHorizontal,
   Undo2,
   Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -162,8 +164,9 @@ export function InpainterStudio() {
 
   useEffect(() => {
     splitPctRef.current = splitPct;
+    if (!hasImage) return;
     scheduleDraw();
-  }, [splitPct, compareMode, hasResult, holdingOriginal, scheduleDraw]);
+  }, [hasImage, splitPct, compareMode, hasResult, holdingOriginal, scheduleDraw]);
 
   useEffect(() => {
     return () => {
@@ -531,6 +534,44 @@ export function InpainterStudio() {
     );
   }, [processing, radius, dilatePx, scheduleDraw]);
 
+  const cancelInpaint = useCallback(() => {
+    reqIdRef.current += 1;
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setProcessing(false);
+    setProgress(0);
+    setStatusMsg("Inpainting canceled. Adjust your mask or brush size and try again.");
+  }, []);
+
+  const handleReset = useCallback(() => {
+    const orig = originalCanvasRef.current;
+    const work = workingCanvasRef.current;
+    const mask = maskCanvasRef.current;
+    if (!orig || !work || !mask) return;
+    if (processing) cancelInpaint();
+    const wCtx = work.getContext("2d", { willReadFrequently: true })!;
+    wCtx.clearRect(0, 0, work.width, work.height);
+    wCtx.drawImage(orig, 0, 0);
+    mask.getContext("2d")!.clearRect(0, 0, mask.width, mask.height);
+    historyRef.current = [wCtx.getImageData(0, 0, work.width, work.height)];
+    historyIdxRef.current = 0;
+    syncUndoFlags();
+    panRef.current = { x: 0, y: 0 };
+    zoomRef.current = 1;
+    maskDirtyRef.current = false;
+    hasResultRef.current = false;
+    compareModeRef.current = false;
+    setHasResult(false);
+    setCompareMode(false);
+    setMaskHasStrokes(false);
+    setElapsedMs(null);
+    setZoom(1);
+    setSplitPct(50);
+    applyTransformDom();
+    scheduleDraw();
+    setStatusMsg("Reset to original image.");
+  }, [processing, cancelInpaint, applyTransformDom, scheduleDraw]);
+
   const autoMaskSampleBuoy = useCallback(() => {
     const mask = maskCanvasRef.current;
     if (!mask) return;
@@ -553,18 +594,29 @@ export function InpainterStudio() {
     setMaskHasStrokes(true);
     setCompareMode(false);
     scheduleDraw();
-    setStatusMsg("Red buoy + shadow masked — click Run Inpaint to erase locally.");
+    setStatusMsg("Red buoy + shadow masked — click Erase / Inpaint to erase locally.");
   }, [scheduleDraw]);
 
   const handleDownload = () => {
     const work = workingCanvasRef.current;
     if (!work) return;
     const ext = exportFormat === "image/png" ? "png" : exportFormat === "image/webp" ? "webp" : "jpg";
-    const dataUrl = work.toDataURL(exportFormat, exportFormat === "image/png" ? undefined : 0.92);
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = `${fileName}-inpainted.${ext}`;
-    a.click();
+    work.toBlob(
+      (blob) => {
+        if (!blob) {
+          setStatusMsg("Could not export image blob.");
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${fileName}-inpainted.${ext}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      },
+      exportFormat,
+      exportFormat === "image/png" ? undefined : 0.92
+    );
   };
 
   const startHoldOriginal = () => {
@@ -584,10 +636,10 @@ export function InpainterStudio() {
   return (
     <section
       aria-label="Image Inpainting Workspace"
-      className="rounded-xl border border-[#262a37] bg-[#111319] overflow-hidden"
+      className="rounded-xl border border-[#262a37] bg-[#111319] overflow-x-clip"
     >
-      {/* Top Studio Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222633] bg-[#151821] px-4 py-2.5">
+      {/* Sticky Quick-Action Studio Toolbar */}
+      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-[#222633] bg-[#151821] px-3 py-2 sm:px-4">
         <div className="flex flex-wrap items-center gap-1.5">
           <input
             ref={fileInputRef}
@@ -600,16 +652,16 @@ export function InpainterStudio() {
             id="inpaint-upload-btn"
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#343a4c] bg-[#1c202c] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#252b3b]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#343a4c] bg-[#1c202c] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#252b3b]"
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload Photo
+            Upload
           </button>
           <button
             id="inpaint-sample-btn"
             type="button"
             onClick={handleLoadSample}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#4c1d2a] bg-[#2a121a] px-3 py-1.5 text-xs font-medium text-[#fda4af] transition-colors hover:bg-[#3a1824]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#4c1d2a] bg-[#2a121a] px-3.5 text-xs font-medium text-[#fda4af] transition-colors hover:bg-[#3a1824]"
           >
             <ImageIcon className="h-3.5 w-3.5" />
             Load Sample Image
@@ -619,7 +671,7 @@ export function InpainterStudio() {
               id="inpaint-automask-btn"
               type="button"
               onClick={autoMaskSampleBuoy}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#394156] bg-[#181c26] px-2.5 py-1.5 text-xs font-medium text-[#e2e8f0] hover:bg-[#222836]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#394156] bg-[#181c26] px-3 text-xs font-medium text-[#e2e8f0] hover:bg-[#222836]"
             >
               Auto-Mask Buoy
             </button>
@@ -633,10 +685,10 @@ export function InpainterStudio() {
             disabled={!canUndo || processing}
             onClick={handleUndo}
             title="Undo (Ctrl+Z)"
-            className="inline-flex items-center gap-1 rounded-md border border-[#2a2f3e] bg-[#191d27] px-2.5 py-1.5 text-xs text-[#cbd5e1] disabled:opacity-35 hover:bg-[#222736]"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#2a2f3e] bg-[#191d27] px-3 text-xs text-[#cbd5e1] disabled:opacity-35 hover:bg-[#222736]"
           >
             <Undo2 className="h-3.5 w-3.5" />
-            Undo
+            <span className="hidden sm:inline">Undo</span>
           </button>
           <button
             id="inpaint-redo-btn"
@@ -644,9 +696,21 @@ export function InpainterStudio() {
             disabled={!canRedo || processing}
             onClick={handleRedo}
             title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
-            className="inline-flex items-center gap-1 rounded-md border border-[#2a2f3e] bg-[#191d27] px-2 py-1.5 text-xs text-[#cbd5e1] disabled:opacity-35 hover:bg-[#222736]"
+            aria-label="Redo"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-[#2a2f3e] bg-[#191d27] px-2.5 text-xs text-[#cbd5e1] disabled:opacity-35 hover:bg-[#222736]"
           >
             <Redo2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            id="inpaint-reset-btn"
+            type="button"
+            disabled={!hasImage}
+            onClick={handleReset}
+            title="Reset image to original"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-[#2a2f3e] bg-[#191d27] px-3 text-xs text-[#cbd5e1] disabled:opacity-35 hover:bg-[#222736]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Reset</span>
           </button>
           {hasResult && (
             <>
@@ -657,7 +721,7 @@ export function InpainterStudio() {
                 onPointerUp={endHoldOriginal}
                 onPointerLeave={endHoldOriginal}
                 onPointerCancel={endHoldOriginal}
-                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium select-none touch-none ${
+                className={`inline-flex min-h-[44px] items-center gap-1 rounded-md border px-3 text-xs font-medium select-none touch-none ${
                   holdingOriginal
                     ? "border-amber-400 bg-amber-500/25 text-amber-100"
                     : "border-[#2f3546] bg-[#191d27] text-[#cbd5e1] hover:bg-[#222736]"
@@ -675,17 +739,26 @@ export function InpainterStudio() {
                   setCompareMode(next);
                   scheduleDraw();
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors ${
                   compareMode
                     ? "border-[#e11d48] bg-[#e11d48]/20 text-[#ffe4e6]"
                     : "border-[#2f3546] bg-[#191d27] text-[#cbd5e1] hover:bg-[#222736]"
                 }`}
               >
                 <SplitSquareHorizontal className="h-3.5 w-3.5" />
-                {compareMode ? "Split Active" : "Compare"}
+                {compareMode ? "Split On" : "Compare"}
               </button>
             </>
           )}
+          <button
+            type="button"
+            disabled={!hasImage}
+            onClick={handleDownload}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#3a4257] bg-[#202635] px-3 text-xs font-semibold text-white hover:bg-[#2a3245] disabled:opacity-35"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Download</span>
+          </button>
         </div>
       </div>
 
@@ -709,7 +782,7 @@ export function InpainterStudio() {
           />
 
           {!hasImage ? (
-            <div className="max-w-sm rounded-xl border border-dashed border-[#3b4254] bg-[#101218]/90 p-7 text-center">
+            <div className="max-w-sm rounded-xl border border-dashed border-[#3b4254] bg-[#101218] p-7 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-[#3d202a] bg-[#231219] text-[#fb7185]">
                 <Brush className="h-5 w-5" />
               </div>
@@ -724,14 +797,14 @@ export function InpainterStudio() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="rounded-md bg-[#e11d48] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#f43f5e]"
+                  className="min-h-[44px] rounded-md bg-[#e11d48] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#f43f5e]"
                 >
                   Choose Image
                 </button>
                 <button
                   type="button"
                   onClick={handleLoadSample}
-                  className="rounded-md border border-[#373f53] bg-[#1a1f2b] px-3.5 py-2 text-xs font-medium text-[#e2e8f0] hover:bg-[#232a3a]"
+                  className="min-h-[44px] rounded-md border border-[#373f53] bg-[#1a1f2b] px-4 text-xs font-medium text-[#e2e8f0] hover:bg-[#232a3a]"
                 >
                   Load Sample Image
                 </button>
@@ -751,7 +824,7 @@ export function InpainterStudio() {
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
                 onPointerLeave={onPointerLeave}
-                className={`max-h-[520px] max-w-full rounded border border-[#2f3546] shadow-2xl touch-none select-none ${
+                className={`max-h-[520px] max-w-full rounded border border-[#2f3546] shadow-md touch-none select-none ${
                   compareMode && hasResult
                     ? "cursor-ew-resize"
                     : tool === "pan"
@@ -778,13 +851,24 @@ export function InpainterStudio() {
           )}
 
           {processing && (
-            <div className="absolute inset-x-4 bottom-4 z-30 rounded-lg border border-[#4c1d2a] bg-[#0e1015]/95 p-3">
-              <div className="flex items-center justify-between text-xs text-[#ffe4e6]">
-                <span className="flex items-center gap-2">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fb7185]" />
-                  Fast-Marching Worker reconstructing masked pixels…
+            <div className="absolute inset-x-4 bottom-4 z-30 rounded-lg border border-[#4c1d2a] bg-[#0e1015] p-3">
+              <div className="flex items-center justify-between gap-3 text-xs text-[#ffe4e6]">
+                <span className="flex items-center gap-2 min-w-0">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#fb7185]" />
+                  <span className="truncate">Reconstructing masked pixels locally…</span>
                 </span>
-                <span className="font-mono">{progress}%</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="font-mono">{progress}%</span>
+                  <button
+                    id="inpaint-cancel-btn"
+                    type="button"
+                    onClick={cancelInpaint}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[#5c2535] bg-[#2a121a] px-2.5 text-[11px] font-semibold text-[#fda4af] hover:bg-[#3a1824]"
+                  >
+                    <X className="h-3 w-3" />
+                    Cancel
+                  </button>
+                </div>
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#252a38]">
                 <div
@@ -819,7 +903,7 @@ export function InpainterStudio() {
                     setCompareMode(false);
                     setTool(id);
                   }}
-                  className={`flex flex-col items-center gap-1 rounded-md border py-2 text-[11px] font-medium transition-colors ${
+                  className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-md border py-2 text-[11px] font-medium transition-colors ${
                     tool === id && !compareMode
                       ? "border-[#e11d48] bg-[#e11d48]/15 text-white"
                       : "border-[#2a3040] bg-[#191d28] text-[#9ca5b8] hover:text-white"
@@ -895,12 +979,12 @@ export function InpainterStudio() {
                 <span className="text-[#cbd5e1]">Viewport Zoom</span>
                 <span className="font-mono text-[#98a2b3]">{Math.round(zoom * 100)}%</span>
               </div>
-              <div className="mt-2 flex items-center gap-1.5">
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
                   aria-label="Zoom out"
-                  className="flex h-8 flex-1 items-center justify-center rounded border border-[#2a3040] bg-[#191d28] text-[#cbd5e1] hover:bg-[#232939]"
+                  className="flex min-h-[44px] items-center justify-center rounded border border-[#2a3040] bg-[#191d28] text-[#cbd5e1] hover:bg-[#232939]"
                 >
                   <ZoomOut className="h-3.5 w-3.5" />
                 </button>
@@ -911,7 +995,7 @@ export function InpainterStudio() {
                     setZoom(1);
                     applyTransformDom();
                   }}
-                  className="h-8 flex-1 rounded border border-[#2a3040] bg-[#191d28] font-mono text-[11px] text-[#cbd5e1] hover:bg-[#232939]"
+                  className="min-h-[44px] rounded border border-[#2a3040] bg-[#191d28] font-mono text-[11px] text-[#cbd5e1] hover:bg-[#232939]"
                 >
                   100%
                 </button>
@@ -919,9 +1003,22 @@ export function InpainterStudio() {
                   type="button"
                   onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
                   aria-label="Zoom in"
-                  className="flex h-8 flex-1 items-center justify-center rounded border border-[#2a3040] bg-[#191d28] text-[#cbd5e1] hover:bg-[#232939]"
+                  className="flex min-h-[44px] items-center justify-center rounded border border-[#2a3040] bg-[#191d28] text-[#cbd5e1] hover:bg-[#232939]"
                 >
                   <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    panRef.current = { x: 0, y: 0 };
+                    setZoom(1);
+                    applyTransformDom();
+                  }}
+                  aria-label="Fit canvas to viewport"
+                  className="flex min-h-[44px] items-center justify-center gap-1 rounded border border-[#2a3040] bg-[#191d28] text-[11px] text-[#cbd5e1] hover:bg-[#232939]"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  Fit
                 </button>
               </div>
             </div>
@@ -933,16 +1030,26 @@ export function InpainterStudio() {
               type="button"
               disabled={!hasImage || !maskHasStrokes || processing}
               onClick={runInpaint}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#e11d48] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#f43f5e] disabled:cursor-not-allowed disabled:bg-[#3a2029] disabled:text-[#8b7179]"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-[#e11d48] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#f43f5e] disabled:cursor-not-allowed disabled:bg-[#3a2029] disabled:text-[#8b7179]"
             >
               {processing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {processing ? `Reconstructing (${progress}%)` : "Run Inpaint"}
+              {processing ? `Reconstructing (${progress}%)` : "Erase / Inpaint"}
             </button>
+            {processing && (
+              <button
+                type="button"
+                onClick={cancelInpaint}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-[#5c2535] bg-[#2a121a] px-3 text-xs font-medium text-[#fda4af] hover:bg-[#3a1824]"
+              >
+                <X className="h-3.5 w-3.5" />
+                Cancel Processing
+              </button>
+            )}
             <button
               type="button"
               disabled={!maskHasStrokes || processing}
               onClick={clearMask}
-              className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[#2a3040] bg-[#191d28] px-3 py-2 text-xs text-[#cbd5e1] disabled:opacity-40 hover:bg-[#222838]"
+              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-[#2a3040] bg-[#191d28] px-3 text-xs text-[#cbd5e1] disabled:opacity-40 hover:bg-[#222838]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Clear Painted Mask
@@ -978,7 +1085,7 @@ export function InpainterStudio() {
               id="inpaint-format"
               value={exportFormat}
               onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
-              className="w-full rounded-md border border-[#2d3446] bg-[#191d28] px-2.5 py-2 text-xs text-white"
+              className="min-h-[44px] w-full rounded-md border border-[#2d3446] bg-[#191d28] px-2.5 text-xs text-white"
             >
               <option value="image/png">PNG (Lossless)</option>
               <option value="image/webp">WebP (92% Quality)</option>
@@ -989,7 +1096,7 @@ export function InpainterStudio() {
               type="button"
               disabled={!hasImage}
               onClick={handleDownload}
-              className="flex w-full items-center justify-center gap-2 rounded-md border border-[#3a4257] bg-[#202635] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2a3245] disabled:opacity-35"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-[#3a4257] bg-[#202635] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#2a3245] disabled:opacity-35"
             >
               <Download className="h-3.5 w-3.5" />
               Download Image
@@ -998,7 +1105,7 @@ export function InpainterStudio() {
         </aside>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#222633] bg-[#0f1117] px-4 py-2 text-[11px] text-[#98a2b3]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-[#222633] bg-[#0f1117] px-4 py-2 text-[11px] text-[#98a2b3]">
         <span id="inpaint-status">{statusMsg}</span>
         <span className="font-mono text-[#7c8699]">
           {hasImage ? `${imgSize.w}×${imgSize.h}px` : "No file"}
